@@ -1,14 +1,14 @@
-# Runtime & user-owned personal RP data (never commit or package private saves)
-web/.web_*.json
-sessions/
-characters/
-world/
-state/
-turns/
-imports/
-assets/avatars/
-dist/
-.backup-pre-update/
+# Runtime & user-owned personal RP data at repo root only (never commit private saves, while keeping /templates/starter/ tracked)
+/web/.web_*.json
+/sessions/
+/characters/
+/world/
+/state/
+/turns/
+/imports/
+/assets/avatars/
+/dist/
+/.backup-pre-update/
 *.tmp
 *.log
 .DS_Store
