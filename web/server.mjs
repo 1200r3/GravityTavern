@@ -490,7 +490,10 @@ async function collectWorkspaceState(req = null) {
     .update("\0")
     .update(JSON.stringify(checkpoints))
     .update("\0")
-    .update(JSON.stringify(isLocalAdmin ? devSnap : []))
+    .update(JSON.stringify(isLocalAdmin ? {
+      pending: devSnap.pending.map((p) => [p.id, p.name, p.ip]),
+      authorized: devSnap.authorized.map((d) => [d.id, d.name, d.ip, d.permanent]),
+    } : []))
     .digest("hex")
     .slice(0, 12);
 
@@ -2481,7 +2484,7 @@ function notifyTerminalPending(pending) {
 }
 
 function createAppServer() {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
       const pathname = decodeURIComponent(url.pathname);
@@ -2492,6 +2495,11 @@ function createAppServer() {
       if (!isLocal && !isPublicAuthPoll) {
         const authed = deviceManager.findAuthorizedDevice(req);
         if (!authed) {
+          if (pathname === "/favicon.ico" || pathname === "/apple-touch-icon.png" || pathname === "/apple-touch-icon-precomposed.png") {
+            res.writeHead(204);
+            res.end();
+            return;
+          }
           if (pathname.startsWith("/api/")) {
             sendJson(res, 401, {
               ok: false,
@@ -2500,7 +2508,23 @@ function createAppServer() {
             });
             return;
           }
+          const accept = String(req.headers.accept || "");
+          if (pathname !== "/" && !accept.includes("text/html")) {
+            res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
+            res.end("Authorization Required");
+            return;
+          }
           const pending = deviceManager.getOrCreatePendingForRequest(req);
+          if (pending.status === "approved" && pending.issuedRawToken) {
+            const maxAge = pending.permanent ? "; Max-Age=31536000" : "";
+            res.writeHead(302, {
+              Location: "/",
+              "Cache-Control": "no-store",
+              "Set-Cookie": `lrp_dev=${encodeURIComponent(pending.issuedRawToken)}; HttpOnly; SameSite=Lax; Path=/${maxAge}`,
+            });
+            res.end();
+            return;
+          }
           notifyTerminalPending(pending);
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
@@ -2523,6 +2547,11 @@ function createAppServer() {
       }
     }
   });
+  // Longer keep-alive avoids connection resets across mobile/tablet hotspot concurrent sockets
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.requestTimeout = 120000;
+  return server;
 }
 
 function printStartupBanner(selectedIndex = 0) {

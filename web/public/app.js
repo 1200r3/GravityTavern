@@ -199,9 +199,10 @@ function renderLanBanner(data) {
     return;
   }
 
-  // Auto-open centered Desktop Authorization Window for unseen pending requests
+  // Auto-open or live-refresh centered Desktop Authorization Window for pending requests
   const hasNewPending = pending.some((p) => !appState.dismissedPendingIds.has(p.id));
-  if (hasNewPending && el.lanAuthModalBackdrop?.classList.contains("hidden")) {
+  const modalOpen = el.lanAuthModalBackdrop && !el.lanAuthModalBackdrop.classList.contains("hidden");
+  if (hasNewPending || modalOpen) {
     openLanAuthModal(pending);
   }
 
@@ -1324,8 +1325,19 @@ function openDrawerTab(tabName) {
 
 async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   const sigParam = onlyIfChanged && appState.lastSignature ? `?sig=${encodeURIComponent(appState.lastSignature)}` : "";
-  const res = await fetch(`/api/state${sigParam}`, { cache: "no-store" });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  let res;
+  try {
+    res = await fetch(`/api/state${sigParam}`, { cache: "no-store", signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
   const json = await res.json();
+  if (res.status === 401 || json.authRequired) {
+    location.replace("/");
+    return;
+  }
   if (!json.ok) throw new Error(json.error || "读取状态失败");
 
   if (json.unchanged) {
@@ -2000,14 +2012,30 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("online", () => {
   refreshState(false, true).catch(() => {});
 });
-refreshState(true)
-  .then(() => {
-    appState.syncTimer = setInterval(() => {
-      if (!appState.isSending && !document.hidden) {
-        refreshState(false, true).catch(() => {});
+function startSyncBoot() {
+  refreshState(true)
+    .then(() => {
+      if (!appState.syncTimer) {
+        appState.syncTimer = setInterval(() => {
+          if (!appState.isSending && !document.hidden) {
+            refreshState(false, true).catch(() => {});
+          }
+        }, 4000);
       }
-    }, 4000);
-  })
-  .catch((err) => {
-    el.storyContainer.innerHTML = `<div class="error-banner">连接本地服务失败：${escapeHtml(err.message)}</div>`;
-  });
+    })
+    .catch((err) => {
+      const msg = err?.name === "AbortError" ? "请求超时（热点/局域网连接较慢）" : (err?.message || "连接失败");
+      el.storyContainer.innerHTML = `
+        <div class="error-banner">
+          <div>连接本地服务失败：${escapeHtml(msg)}</div>
+          <div class="error-actions">
+            <button class="btn-xs accent" id="bootRetryBtn" type="button">🔄 立即重连</button>
+            <button class="btn-xs" id="bootReloadBtn" type="button">↻ 刷新页面</button>
+          </div>
+        </div>
+      `;
+      document.getElementById("bootRetryBtn")?.addEventListener("click", startSyncBoot);
+      document.getElementById("bootReloadBtn")?.addEventListener("click", () => location.replace("/"));
+    });
+}
+startSyncBoot();

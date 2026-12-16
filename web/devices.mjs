@@ -27,8 +27,10 @@ export function getClientIp(req) {
 export function parseUserAgentLabel(ua = "") {
   const s = String(ua || "");
   let os = "未知设备";
-  if (/iPhone/i.test(s)) os = "iPhone";
-  else if (/iPad/i.test(s)) os = "iPad";
+  if (/iPad/i.test(s)) os = "iPad 平板";
+  else if (/iPhone/i.test(s)) os = "iPhone";
+  else if (/Android/i.test(s) && !/Mobile/i.test(s)) os = "Android 平板";
+  else if (/Tablet|PlayBook|Silk|HarmonyOS.*Pad|MatePad|MiPad/i.test(s)) os = "平板电脑";
   else if (/Android/i.test(s)) os = "Android 手机";
   else if (/Windows/i.test(s)) os = "Windows";
   else if (/Macintosh|Mac OS/i.test(s)) os = "Mac";
@@ -86,19 +88,30 @@ export function createDeviceManager(devicesFilePath) {
   function findAuthorizedDevice(req) {
     const cookies = parseCookies(req.headers.cookie || "");
     const rawToken = cookies.lrp_dev;
-    if (!rawToken) return null;
-    const hash = sha256(rawToken);
-    const perm = permanentDevices.find((d) => d.tokenHash === hash);
-    if (perm) {
-      perm.lastSeenAt = Date.now();
-      perm.ip = getClientIp(req);
-      return perm;
+    const clientIp = getClientIp(req);
+    const now = Date.now();
+    if (rawToken) {
+      const hash = sha256(rawToken);
+      const perm = permanentDevices.find((d) => d.tokenHash === hash);
+      if (perm) {
+        if (now - (perm.lastSeenAt || 0) > 60000) perm.lastSeenAt = now;
+        perm.ip = clientIp;
+        return perm;
+      }
+      const sess = sessionDevices.get(hash);
+      if (sess) {
+        if (now - (sess.lastSeenAt || 0) > 60000) sess.lastSeenAt = now;
+        sess.ip = clientIp;
+        return sess;
+      }
     }
-    const sess = sessionDevices.get(hash);
-    if (sess) {
-      sess.lastSeenAt = Date.now();
-      sess.ip = getClientIp(req);
-      return sess;
+    // Same-device multi-browser trust: once permanently approved on this LAN/hotspot IP, any browser on the same device inherits access
+    if (clientIp && clientIp !== "unknown" && !isLoopbackAddress(clientIp)) {
+      const byIp = permanentDevices.find((d) => d.permanent && d.ip === clientIp);
+      if (byIp) {
+        if (now - (byIp.lastSeenAt || 0) > 60000) byIp.lastSeenAt = now;
+        return byIp;
+      }
     }
     return null;
   }
@@ -106,22 +119,39 @@ export function createDeviceManager(devicesFilePath) {
   function getOrCreatePendingForRequest(req) {
     const cookies = parseCookies(req.headers.cookie || "");
     const existingPid = cookies.lrp_pending;
+    const clientIp = getClientIp(req);
+    const ua = String(req.headers["user-agent"] || "").slice(0, 180);
+
     if (existingPid && pendingRequests.has(existingPid)) {
       const item = pendingRequests.get(existingPid);
-      if (item.status === "pending") {
+      if (item.status === "pending" || (item.status === "approved" && Date.now() - item.updatedAt < 30000)) {
         item.updatedAt = Date.now();
-        item.ip = getClientIp(req);
+        item.ip = clientIp;
         return item;
       }
     }
+
+    // Deduplicate concurrent requests from the same device (IP + UA) so tabs/prefetches don't spawn duplicate pending cards
+    for (const item of pendingRequests.values()) {
+      if (
+        item.ip === clientIp
+        && item.ua === ua
+        && item.status === "pending"
+        && Date.now() - item.updatedAt < 5 * 60 * 1000
+      ) {
+        item.updatedAt = Date.now();
+        return item;
+      }
+    }
+
     const id = `req_${crypto.randomBytes(6).toString("hex")}`;
     const secret = crypto.randomBytes(12).toString("hex");
     const entry = {
       id,
       secret,
       name: parseUserAgentLabel(req.headers["user-agent"]),
-      ip: getClientIp(req),
-      ua: String(req.headers["user-agent"] || "").slice(0, 180),
+      ip: clientIp,
+      ua,
       status: "pending",
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -152,6 +182,7 @@ export function createDeviceManager(devicesFilePath) {
     };
 
     if (permanent) {
+      permanentDevices = permanentDevices.filter((d) => !(d.ip === device.ip && d.ua === device.ua));
       permanentDevices.unshift(device);
       await savePermanent();
     } else {
@@ -250,32 +281,41 @@ export function createDeviceManager(devicesFilePath) {
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>请求接入 · 夜光酒馆</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>请求接入 · 引力酒馆 GravityTavern</title>
   <style>
+    * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: #141318; color: #ece8df; display: flex; align-items: center; justify-content: center; min-height: 100dvh; padding: 20px; }
-    .card { width: 100%; max-width: 390px; background: #1e1d24; border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 22px 18px; text-align: center; box-shadow: 0 18px 40px rgba(0,0,0,0.45); }
-    h2 { margin: 0 0 8px; color: #d8ad74; font-size: 18px; }
-    p { margin: 6px 0; font-size: 13.5px; color: #a7a095; line-height: 1.6; }
-    .pill { display: inline-block; margin: 10px 0; padding: 5px 12px; border-radius: 999px; background: rgba(216,173,116,0.15); color: #d8ad74; font-size: 12.5px; }
+    .card { width: 100%; max-width: 440px; background: #1e1d24; border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 24px 20px; text-align: center; box-shadow: 0 18px 40px rgba(0,0,0,0.45); }
+    h2 { margin: 0 0 8px; color: #d8ad74; font-size: 19px; }
+    p { margin: 8px 0; font-size: 14px; color: #a7a095; line-height: 1.65; }
+    .pill { display: inline-block; margin: 10px 0; padding: 5px 12px; border-radius: 999px; background: rgba(216,173,116,0.15); color: #d8ad74; font-size: 13px; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: #d8ad74; animation: p 1.2s infinite; margin-right: 6px; }
     @keyframes p { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-    button { margin-top: 12px; background: #d8ad74; color: #191510; border: none; border-radius: 10px; padding: 9px 18px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    button { margin-top: 12px; background: #d8ad74; color: #191510; border: none; border-radius: 10px; padding: 10px 20px; font-weight: 700; cursor: pointer; font-size: 14px; }
   </style>
 </head>
 <body>
   <div class="card">
     <h2>🔐 等待电脑端授权接入</h2>
     <div class="pill">${esc(pending.name)} · ${esc(pending.ip)}</div>
-    <p id="statusMsg"><span class="dot"></span>请在运行酒馆的<strong>电脑控制窗口</strong>中点击「永久授权此设备」或「允许接入」……</p>
-    <button type="button" onclick="location.reload()">刷新连接状态</button>
+    <p id="statusMsg"><span class="dot"></span>请在电脑端<strong>弹窗点击「永久授权此设备」</strong>，或在命令行黑框输入 <code>y</code> 回车……</p>
+    <p id="pollCounter" style="font-size:12px;opacity:0.7;">自动检测授权状态中…</p>
+    <button type="button" onclick="location.replace('/')">立即检查 / 刷新</button>
   </div>
   <script>
     const pid = ${JSON.stringify(pending.id)};
     const sec = ${JSON.stringify(pending.secret)};
+    let ticks = 0;
     async function poll() {
+      ticks += 1;
+      const counterEl = document.getElementById('pollCounter');
+      if (counterEl) counterEl.textContent = '自动检测授权状态中（第 ' + ticks + ' 次）…';
       try {
-        const res = await fetch('/api/devices/poll?id=' + encodeURIComponent(pid) + '&s=' + encodeURIComponent(sec), { cache: 'no-store' });
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const t = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+        const res = await fetch('/api/devices/poll?id=' + encodeURIComponent(pid) + '&s=' + encodeURIComponent(sec), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+        if (t) clearTimeout(t);
         const j = await res.json();
         if (j.status === 'approved') {
           location.replace('/');
@@ -286,13 +326,13 @@ export function createDeviceManager(devicesFilePath) {
           return;
         }
         if (j.status === 'unknown') {
-          location.reload();
+          location.replace('/');
           return;
         }
       } catch {}
       setTimeout(poll, 1200);
     }
-    setTimeout(poll, 1000);
+    setTimeout(poll, 700);
   </script>
 </body>
 </html>`;
