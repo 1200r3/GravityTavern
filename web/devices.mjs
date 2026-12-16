@@ -329,7 +329,7 @@ export function createDeviceManager(devicesFilePath) {
           location.replace('/');
           return;
         }
-      } catch {}
+      } catch (_err) {}
       setTimeout(poll, 1200);
     }
     setTimeout(poll, 700);

@@ -1,5 +1,5 @@
-import { escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.1";
-import { SUPPORTED_LANGS, detectDefaultLang, t, applyStaticI18n } from "/i18n.js?v=4.1";
+import { escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.2";
+import { SUPPORTED_LANGS, detectDefaultLang, t, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.2";
 
 const el = {
   topMeta: document.getElementById("topMeta"),
@@ -144,7 +144,7 @@ function applyLang(langId) {
 }
 
 function openLanAuthModal(pendingList) {
-  if (!el.lanAuthModalBackdrop || !el.lanAuthModalBody || !pendingList?.length) return;
+  if (!el.lanAuthModalBackdrop || !el.lanAuthModalBody || !_oc(pendingList, (_v9) => _v9.length)) return;
   el.lanAuthModalBody.innerHTML = pendingList.map((p) => `
     <div class="device-req-card">
       <div style="margin-bottom:6px;">
@@ -164,7 +164,7 @@ function openLanAuthModal(pendingList) {
     try {
       const json = await apiPost(url, payload);
       appState.data = json;
-      if ((json.devices?.pending || []).length === 0) {
+      if ((_oc(json.devices, (_v10) => _v10.pending) || []).length === 0) {
         el.lanAuthModalBackdrop.classList.add("hidden");
       }
       renderHeader(json);
@@ -184,14 +184,14 @@ function openLanAuthModal(pendingList) {
 }
 
 function renderLanBanner(data) {
-  const pending = data?.server?.isLocalAdmin && Array.isArray(data?.devices?.pending)
+  const pending = _oc(data, (_v11) => _oc(_v11.server, (_v12) => _v12.isLocalAdmin)) && Array.isArray(_oc(data, (_v13) => _oc(_v13.devices, (_v14) => _v14.pending)))
     ? data.devices.pending
     : [];
   if (el.pendingBadgeDot) {
     el.pendingBadgeDot.classList.toggle("hidden", pending.length === 0);
   }
   if (pending.length === 0) {
-    el.lanAuthModalBackdrop?.classList.add("hidden");
+    _oc(el.lanAuthModalBackdrop, (_v15) => _v15.classList.add("hidden"));
     if (el.lanPendingBanner) {
       el.lanPendingBanner.classList.add("hidden");
       el.lanPendingBanner.innerHTML = "";
@@ -228,29 +228,29 @@ function renderLanBanner(data) {
   `;
   el.lanPendingBanner.classList.remove("hidden");
 
-  document.getElementById("reopenAuthModalBtn")?.addEventListener("click", () => openLanAuthModal(pending));
-  el.lanPendingBanner.querySelector("[data-banner-perm]")?.addEventListener("click", async (e) => {
+  _oc(document.getElementById("reopenAuthModalBtn"), (_v16) => _v16.addEventListener("click", () => openLanAuthModal(pending)));
+  _oc(el.lanPendingBanner.querySelector("[data-banner-perm]"), (_v17) => _v17.addEventListener("click", async (e) => {
     try {
       const json = await apiPost("/api/devices/approve", { id: e.currentTarget.dataset.bannerPerm, permanent: true });
       appState.data = json;
       renderHeader(json);
       showToast(json.message);
     } catch (err) { showToast(err.message); }
-  });
-  el.lanPendingBanner.querySelector("[data-banner-deny]")?.addEventListener("click", async (e) => {
+  }));
+  _oc(el.lanPendingBanner.querySelector("[data-banner-deny]"), (_v18) => _v18.addEventListener("click", async (e) => {
     try {
       const json = await apiPost("/api/devices/deny", { id: e.currentTarget.dataset.bannerDeny });
       appState.data = json;
       renderHeader(json);
       showToast(json.message);
     } catch (err) { showToast(err.message); }
-  });
+  }));
 }
 
 function jumpToTurn(targetTurn) {
   const data = appState.data;
   if (!data || !isRpChannel()) return;
-  const maxTurn = Number(data.dmOutput?.frontmatter?.turn ?? data.currentState?.frontmatter?.turn ?? 0);
+  const maxTurn = Number(_nn(_nn(_oc(data.dmOutput, (_v19) => _oc(_v19.frontmatter, (_v20) => _v20.turn)), () => _oc(data.currentState, (_v21) => _oc(_v21.frontmatter, (_v22) => _v22.turn))), () => 0));
   const clamped = Math.max(0, Math.min(maxTurn, Math.round(Number(targetTurn) || 0)));
 
   if (appState.viewMode !== "chat") {
@@ -285,8 +285,8 @@ function jumpToTurn(targetTurn) {
   }
 
   // Not in current live log (likely archived into sessions/logs/archive-*.md)
-  el.turnJumpPanel?.classList.add("hidden");
-  el.turnJumpBtn?.classList.remove("active");
+  _oc(el.turnJumpPanel, (_v23) => _v23.classList.add("hidden"));
+  _oc(el.turnJumpBtn, (_v24) => _v24.classList.remove("active"));
   openDrawerTab("archives");
   drawer.jumpToArchivedTurn(clamped);
   showToast(`第 ${clamped} 轮已归档，正在历史章节中定位…`);
@@ -298,7 +298,7 @@ function renderTurnJumpPanel(data) {
     el.turnJumpPanel.classList.add("hidden");
     return;
   }
-  const maxTurn = Number(data?.dmOutput?.frontmatter?.turn ?? data?.currentState?.frontmatter?.turn ?? 0);
+  const maxTurn = Number(_nn(_nn(_oc(data, (_v25) => _oc(_v25.dmOutput, (_v26) => _oc(_v26.frontmatter, (_v27) => _v27.turn))), () => _oc(data, (_v28) => _oc(_v28.currentState, (_v29) => _oc(_v29.frontmatter, (_v30) => _v30.turn)))), () => 0));
   const domTurns = [...el.storyContainer.querySelectorAll("[data-turn-num]")]
     .map((n) => Number(n.dataset.turnNum))
     .filter((n) => Number.isFinite(n));
@@ -322,30 +322,30 @@ function renderTurnJumpPanel(data) {
   const numInput = document.getElementById("turnJumpInput");
   const badge = document.getElementById("turnJumpPreviewBadge");
 
-  slider?.addEventListener("input", () => {
+  _oc(slider, (_v31) => _v31.addEventListener("input", () => {
     if (numInput) numInput.value = slider.value;
     if (badge) badge.textContent = `T${slider.value}`;
-  });
-  slider?.addEventListener("change", () => jumpToTurn(slider.value));
-  numInput?.addEventListener("keydown", (e) => {
+  }));
+  _oc(slider, (_v32) => _v32.addEventListener("change", () => jumpToTurn(slider.value)));
+  _oc(numInput, (_v33) => _v33.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
       jumpToTurn(numInput.value);
     }
-  });
-  document.getElementById("turnJumpGoBtn")?.addEventListener("click", () => jumpToTurn(numInput?.value ?? maxTurn));
-  document.getElementById("turnJumpStartBtn")?.addEventListener("click", () => {
+  }));
+  _oc(document.getElementById("turnJumpGoBtn"), (_v34) => _v34.addEventListener("click", () => jumpToTurn(_nn(_oc(numInput, (_v35) => _v35.value), () => maxTurn))));
+  _oc(document.getElementById("turnJumpStartBtn"), (_v36) => _v36.addEventListener("click", () => {
     if (slider) slider.value = "0";
     if (numInput) numInput.value = "0";
     if (badge) badge.textContent = "T0";
     jumpToTurn(0);
-  });
-  document.getElementById("turnJumpEndBtn")?.addEventListener("click", () => {
+  }));
+  _oc(document.getElementById("turnJumpEndBtn"), (_v37) => _v37.addEventListener("click", () => {
     if (slider) slider.value = String(maxTurn);
     if (numInput) numInput.value = String(maxTurn);
     if (badge) badge.textContent = `T${maxTurn}`;
     jumpToTurn(maxTurn);
-  });
+  }));
 }
 
 function openHomeOverlay() {
@@ -354,7 +354,7 @@ function openHomeOverlay() {
   el.homeEntryGrid.innerHTML = `
     <button class="home-entry-btn primary" type="button" id="homeContinueBtn">
       <strong>▶ 继续当前剧情</strong>
-      <span>${escapeHtml(camp?.title || "当前跑团存档")} · 无缝接续上一轮现场</span>
+      <span>${escapeHtml(_oc(camp, (_v0) => _v0.title) || "当前跑团存档")} · 无缝接续上一轮现场</span>
     </button>
     <button class="home-entry-btn" type="button" id="homeNewSaveBtn">
       <strong>🗂️ 会话管理 / 开新档</strong>
@@ -371,21 +371,21 @@ function openHomeOverlay() {
   `;
   el.homeOverlayBackdrop.classList.remove("hidden");
 
-  document.getElementById("homeContinueBtn")?.addEventListener("click", () => {
+  _oc(document.getElementById("homeContinueBtn"), (_v38) => _v38.addEventListener("click", () => {
     el.homeOverlayBackdrop.classList.add("hidden");
-  });
-  document.getElementById("homeNewSaveBtn")?.addEventListener("click", () => {
+  }));
+  _oc(document.getElementById("homeNewSaveBtn"), (_v39) => _v39.addEventListener("click", () => {
     el.homeOverlayBackdrop.classList.add("hidden");
     openDrawerTab("sessions");
-  });
-  document.getElementById("homeImportBtn")?.addEventListener("click", () => {
+  }));
+  _oc(document.getElementById("homeImportBtn"), (_v40) => _v40.addEventListener("click", () => {
     el.homeOverlayBackdrop.classList.add("hidden");
     openDrawerTab("chars");
-  });
-  document.getElementById("homeMobileBtn")?.addEventListener("click", () => {
+  }));
+  _oc(document.getElementById("homeMobileBtn"), (_v41) => _v41.addEventListener("click", () => {
     el.homeOverlayBackdrop.classList.add("hidden");
     openDrawerTab("system");
-  });
+  }));
 }
 
 function autoResizeTextarea() {
@@ -404,27 +404,27 @@ function isRpChannel() {
 }
 
 function getActiveChatThread(data) {
-  const chats = data?.chats || [];
+  const chats = _oc(data, (_v42) => _v42.chats) || [];
   return chats.find((c) => c.id === appState.activeChannel) || chats[0] || null;
 }
 
 function getActiveCampaign(data) {
-  const camps = data?.campaigns || [];
+  const camps = _oc(data, (_v43) => _v43.campaigns) || [];
   return camps.find((c) => c.id === appState.activeChannel)
-    || camps.find((c) => c.id === data?.server?.activeCampaignId)
+    || camps.find((c) => c.id === _oc(data, (_v44) => _oc(_v44.server, (_v45) => _v45.activeCampaignId)))
     || camps[0]
     || null;
 }
 
 function getActivePc(data) {
-  const pcs = data?.characters?.pcs || [];
-  const activeKey = data?.server?.activePcKey;
+  const pcs = _oc(data, (_v46) => _oc(_v46.characters, (_v47) => _v47.pcs)) || [];
+  const activeKey = _oc(data, (_v48) => _oc(_v48.server, (_v49) => _v49.activePcKey));
   if (activeKey) {
     const found = pcs.find((c) => c.key === activeKey);
     if (found) return found;
   }
-  const sys = data?.server?.rulesystem || "narrative";
-  return pcs.find((c) => (c.frontmatter?.system || "narrative") === sys) || pcs[0] || null;
+  const sys = _oc(data, (_v50) => _oc(_v50.server, (_v51) => _v51.rulesystem)) || "narrative";
+  return pcs.find((c) => (_oc(c.frontmatter, (_v52) => _v52.system) || "narrative") === sys) || pcs[0] || null;
 }
 
 function renderSwitchers(data) {
@@ -432,9 +432,9 @@ function renderSwitchers(data) {
   const chats = data.chats || [];
   const validIds = new Set([...camps.map((c) => c.id), ...chats.map((c) => c.id)]);
   if (!validIds.has(appState.activeChannel)) {
-    appState.activeChannel = data.server?.activeChannel && validIds.has(data.server.activeChannel)
+    appState.activeChannel = _oc(data.server, (_v53) => _v53.activeChannel) && validIds.has(data.server.activeChannel)
       ? data.server.activeChannel
-      : (camps[0]?.id || "rp:default");
+      : (_oc(camps[0], (_v54) => _v54.id) || "rp:default");
   }
 
   const rpGroup = `<optgroup label="🎭 跑团剧情存档">${camps.map((c) => `<option value="${escapeHtml(c.id)}">🎭 ${escapeHtml(c.title)}</option>`).join("")}</optgroup>`;
@@ -445,7 +445,7 @@ function renderSwitchers(data) {
 
   // Group models cleanly (Gemini 4 / Claude / Orchestrator)
   const models = data.models || [];
-  const selectedModel = data.server?.selectedModel || "";
+  const selectedModel = _oc(data.server, (_v55) => _v55.selectedModel) || "";
   const grouped = new Map();
   for (const m of models) {
     const g = m.group || "其他模型";
@@ -469,8 +469,8 @@ function renderComposerMode(data) {
   document.querySelectorAll(".chat-only").forEach((n) => n.classList.toggle("hidden", inRp));
   el.viewModeBtn.classList.toggle("hidden", !inRp);
 
-  const execMode = data.server?.executionMode || "tavern";
-  const lengthMode = data.server?.lengthMode || "epic";
+  const execMode = _oc(data.server, (_v56) => _v56.executionMode) || "tavern";
+  const lengthMode = _oc(data.server, (_v57) => _v57.lengthMode) || "epic";
   el.execModeBtn.textContent = execMode === "agent" ? "🔧 工具联网" : "⚡ 单次直出";
   el.execModeBtn.classList.toggle("active", execMode !== "agent");
   const lengthMap = { rich: "📖 细腻", epic: "📚 长卷", standard: "📜 适中" };
@@ -478,10 +478,10 @@ function renderComposerMode(data) {
   el.lengthModeBtn.classList.toggle("active", lengthMode !== "standard");
 
   if (!inRp) {
-    el.statusShortcutBtn?.classList.add("hidden");
-    el.statusShortcutPanel?.classList.add("hidden");
-    el.turnJumpPanel?.classList.add("hidden");
-    el.turnJumpBtn?.classList.remove("active");
+    _oc(el.statusShortcutBtn, (_v58) => _v58.classList.add("hidden"));
+    _oc(el.statusShortcutPanel, (_v59) => _v59.classList.add("hidden"));
+    _oc(el.turnJumpPanel, (_v60) => _v60.classList.add("hidden"));
+    _oc(el.turnJumpBtn, (_v61) => _v61.classList.remove("active"));
     el.dicePanel.classList.add("hidden");
     el.oocPanel.classList.add("hidden");
     el.toggleDiceBtn.classList.remove("active");
@@ -491,8 +491,8 @@ function renderComposerMode(data) {
       : "直接和基米奈对话（单次直出：省流高速，可建卡/世界书）…";
   } else {
     el.icInput.placeholder = "写下你的行动与台词…";
-    const turn = data.dmOutput?.frontmatter?.turn ?? data.currentState?.frontmatter?.turn ?? 0;
-    const sampleIc = data.playerInput?.sections?.ic || "";
+    const turn = _nn(_nn(_oc(data.dmOutput, (_v62) => _oc(_v62.frontmatter, (_v63) => _v63.turn)), () => _oc(data.currentState, (_v64) => _oc(_v64.frontmatter, (_v65) => _v65.turn))), () => 0);
+    const sampleIc = _oc(data.playerInput, (_v66) => _oc(_v66.sections, (_v67) => _v67.ic)) || "";
     const showSample = turn === 0 && sampleIc && !el.icInput.value.trim();
     el.loadSampleBtn.classList.toggle("hidden", !showSample);
   }
@@ -501,9 +501,9 @@ function renderComposerMode(data) {
 function renderStatusShortcutPanel(data) {
   if (!el.statusShortcutPanel) return;
   const camp = getActiveCampaign(data);
-  const sys = camp?.rulesystem || data.server?.rulesystem || "narrative";
+  const sys = _oc(camp, (_v68) => _v68.rulesystem) || _oc(data.server, (_v69) => _v69.rulesystem) || "narrative";
   const pcObj = getActivePc(data);
-  const pc = pcObj?.frontmatter || {};
+  const pc = _oc(pcObj, (_v70) => _v70.frontmatter) || {};
   if (!pcObj || !isRpChannel()) {
     el.statusShortcutPanel.innerHTML = "";
     el.statusShortcutPanel.classList.add("hidden");
@@ -517,30 +517,30 @@ function renderStatusShortcutPanel(data) {
   if (sys === "coc7") {
     rowsHtml = `
       <div class="trpg-row" style="justify-content:space-between;">
-        <span class="trpg-label">🕵️ ${escapeHtml(pc.name || "调查员")} · 幸运 ${pc.luck ?? "--"} · 护甲 ${pc.armor ?? 0}</span>
+        <span class="trpg-label">🕵️ ${escapeHtml(pc.name || "调查员")} · 幸运 ${_nn(pc.luck, () => "--")} · 护甲 ${_nn(pc.armor, () => 0)}</span>
         <button class="btn-xs" type="button" id="quickPanelToFullBtn">完整卡 ↗</button>
       </div>
       <div class="trpg-row">
-        <span class="trpg-label">HP ${pc.hp ?? "--"}/${pc.max_hp ?? "--"}</span>
+        <span class="trpg-label">HP ${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")}</span>
         ${adjBtn("hp", -1, "-1")}${adjBtn("hp", 1, "+1")}
-        <span class="trpg-label">SAN ${pc.san ?? "--"}/${pc.max_san ?? 99}</span>
+        <span class="trpg-label">SAN ${_nn(pc.san, () => "--")}/${_nn(pc.max_san, () => 99)}</span>
         ${adjBtn("san", -1, "-1")}${adjBtn("san", 1, "+1")}
-        <span class="trpg-label">MP ${pc.mp ?? "--"}/${pc.max_mp ?? "--"}</span>
+        <span class="trpg-label">MP ${_nn(pc.mp, () => "--")}/${_nn(pc.max_mp, () => "--")}</span>
         ${adjBtn("mp", -1, "-1")}${adjBtn("mp", 1, "+1")}
         <button class="chip-btn" type="button" id="quickShortRestBtn">⛺ 短休</button>
       </div>
     `;
   } else if (sys === "dnd5e") {
     const slots = Number(pc.spell_slots_lv1_max) > 0
-      ? `1环 ${pc.spell_slots_lv1 ?? 0}/${pc.spell_slots_lv1_max}`
+      ? `1环 ${_nn(pc.spell_slots_lv1, () => 0)}/${pc.spell_slots_lv1_max}`
       : "无";
     rowsHtml = `
       <div class="trpg-row" style="justify-content:space-between;">
-        <span class="trpg-label">⚔️ ${escapeHtml(pc.name || "冒险者")} · AC ${pc.ac ?? "--"} · 生命骰 ${pc.hit_dice_left ?? "--"} · 法术位 ${escapeHtml(slots)}</span>
+        <span class="trpg-label">⚔️ ${escapeHtml(pc.name || "冒险者")} · AC ${_nn(pc.ac, () => "--")} · 生命骰 ${_nn(pc.hit_dice_left, () => "--")} · 法术位 ${escapeHtml(slots)}</span>
         <button class="btn-xs" type="button" id="quickPanelToFullBtn">完整卡 ↗</button>
       </div>
       <div class="trpg-row">
-        <span class="trpg-label">HP ${pc.hp ?? "--"}/${pc.max_hp ?? "--"}</span>
+        <span class="trpg-label">HP ${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")}</span>
         ${adjBtn("hp", -1, "-1")}${adjBtn("hp", 1, "+1")}${adjBtn("hp", -5, "-5")}${adjBtn("hp", 5, "+5")}
         <button class="chip-btn" type="button" id="quickShortRestBtn">⛺ 短休</button>
         <button class="chip-btn" type="button" id="quickLongRestBtn">🛌 长休</button>
@@ -549,7 +549,7 @@ function renderStatusShortcutPanel(data) {
   } else {
     rowsHtml = `
       <div class="trpg-row" style="justify-content:space-between;">
-        <span class="trpg-label">🎭 ${escapeHtml(pc.name || "主角")} · 精力 ${pc.energy ?? "--"}/${pc.max_energy ?? "--"}</span>
+        <span class="trpg-label">🎭 ${escapeHtml(pc.name || "主角")} · 精力 ${_nn(pc.energy, () => "--")}/${_nn(pc.max_energy, () => "--")}</span>
         <button class="btn-xs" type="button" id="quickPanelToFullBtn">完整档案 ↗</button>
       </div>
       <div class="trpg-row">
@@ -566,11 +566,11 @@ function renderStatusShortcutPanel(data) {
         const field = btn.dataset.quickAdj;
         const delta = Number(btn.dataset.quickDelta);
         const curPc = getActivePc(appState.data);
-        const curVal = Number(curPc?.frontmatter?.[field] ?? 0);
+        const curVal = Number(_nn(_oc(curPc, (_v71) => _oc(_v71.frontmatter, (_v72) => _v72[field])), () => 0));
         const nextVal = Math.max(0, curVal + delta);
         const json = await apiPost("/api/trpg/adjust", {
-          campaignId: camp?.id,
-          pcKey: curPc?.key,
+          campaignId: _oc(camp, (_v73) => _v73.id),
+          pcKey: _oc(curPc, (_v74) => _v74.key),
           patch: { [field]: nextVal },
         });
         appState.data = json;
@@ -578,71 +578,71 @@ function renderStatusShortcutPanel(data) {
       } catch (err) { showToast(err.message); }
     });
   });
-  document.getElementById("quickShortRestBtn")?.addEventListener("click", async () => {
+  _oc(document.getElementById("quickShortRestBtn"), (_v75) => _v75.addEventListener("click", async () => {
     try {
-      const json = await apiPost("/api/trpg/rest", { campaignId: camp?.id, pcKey: pcObj?.key, restType: "short" });
+      const json = await apiPost("/api/trpg/rest", { campaignId: _oc(camp, (_v76) => _v76.id), pcKey: _oc(pcObj, (_v77) => _v77.key), restType: "short" });
       appState.data = json;
       renderHeader(json);
       showToast(json.message);
     } catch (err) { showToast(err.message); }
-  });
-  document.getElementById("quickLongRestBtn")?.addEventListener("click", async () => {
+  }));
+  _oc(document.getElementById("quickLongRestBtn"), (_v78) => _v78.addEventListener("click", async () => {
     try {
-      const json = await apiPost("/api/trpg/rest", { campaignId: camp?.id, pcKey: pcObj?.key, restType: "long" });
+      const json = await apiPost("/api/trpg/rest", { campaignId: _oc(camp, (_v79) => _v79.id), pcKey: _oc(pcObj, (_v80) => _v80.key), restType: "long" });
       appState.data = json;
       renderHeader(json);
       showToast(json.message);
     } catch (err) { showToast(err.message); }
-  });
-  document.getElementById("quickPanelToFullBtn")?.addEventListener("click", () => {
+  }));
+  _oc(document.getElementById("quickPanelToFullBtn"), (_v81) => _v81.addEventListener("click", () => {
     openDrawerTab("state");
-  });
+  }));
 }
 
 function renderHeader(data) {
-  const fm = data.currentState?.frontmatter || {};
-  const dmFm = data.dmOutput?.frontmatter || {};
+  const fm = _oc(data.currentState, (_v82) => _v82.frontmatter) || {};
+  const dmFm = _oc(data.dmOutput, (_v83) => _v83.frontmatter) || {};
   const pcObj = getActivePc(data);
-  const pc = pcObj?.frontmatter || {};
+  const pc = _oc(pcObj, (_v84) => _v84.frontmatter) || {};
 
-  const turn = dmFm.turn ?? fm.turn ?? 0;
+  const turn = _nn(_nn(dmFm.turn, () => fm.turn), () => 0);
   const location = fm.location || dmFm.location || "本地酒馆";
   const day = fm.day ? `第 ${fm.day} 天` : "";
   const time = fm.time || "";
   const weather = fm.weather || "";
   const camp = getActiveCampaign(data);
-  const sys = camp?.rulesystem || data.server?.rulesystem || fm.rulesystem || "narrative";
+  const sys = _oc(camp, (_v85) => _v85.rulesystem) || _oc(data.server, (_v86) => _v86.rulesystem) || fm.rulesystem || "narrative";
 
   if (isRpChannel()) {
     const prefix = sys === "coc7" ? "CoC·" : sys === "dnd5e" ? "5e·" : "";
     el.turnBadge.textContent = `${prefix}T${turn}`;
-    el.locationText.textContent = camp?.title ? `${camp.title} · ${location}` : location;
+    el.locationText.textContent = _oc(camp, (_v87) => _v87.title) ? `${camp.title} · ${location}` : location;
     el.timeText.textContent = [day, time, weather].filter(Boolean).join(" · ") || "待命中";
   } else {
     const thread = getActiveChatThread(data);
     el.turnBadge.textContent = "对话";
-    el.locationText.textContent = thread?.title || "基米奈 · 设定助手";
-    el.timeText.textContent = `角色 ${(data.characters?.pcs?.length || 0) + (data.characters?.npcs?.length || 0)} · 世界书 ${data.world?.length || 0}`;
+    el.locationText.textContent = _oc(thread, (_v88) => _v88.title) || "基米奈 · 设定助手";
+    el.timeText.textContent = `角色 ${(_oc(data.characters, (_v1) => _oc(_v1.pcs, (_v2) => _v2.length)) || 0) + (_oc(data.characters, (_v3) => _oc(_v3.npcs, (_v4) => _v4.length)) || 0)} · 世界书 ${_oc(data.world, (_v5) => _v5.length) || 0}`;
   }
 
   if (isRpChannel() && pcObj && el.statusShortcutBtn) {
     el.statusShortcutBtn.classList.remove("hidden");
     if (sys === "coc7") {
-      el.statusShortcutBtn.textContent = `❤️ ${pc.hp ?? "--"}/${pc.max_hp ?? "--"} · SAN ${pc.san ?? "--"} · MP ${pc.mp ?? "--"} ▾`;
+      el.statusShortcutBtn.textContent = `❤️ ${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")} · SAN ${_nn(pc.san, () => "--")} · MP ${_nn(pc.mp, () => "--")} ▾`;
       el.toggleDiceBtn.textContent = "🎲 CoC骰盘";
     } else if (sys === "dnd5e") {
-      el.statusShortcutBtn.textContent = `❤️ ${pc.hp ?? "--"}/${pc.max_hp ?? "--"} · AC ${pc.ac ?? "--"} · 骰 ${pc.hit_dice_left ?? "--"} ▾`;
+      el.statusShortcutBtn.textContent = `❤️ ${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")} · AC ${_nn(pc.ac, () => "--")} · 骰 ${_nn(pc.hit_dice_left, () => "--")} ▾`;
       el.toggleDiceBtn.textContent = "🎲 5e骰盘";
     } else {
-      el.statusShortcutBtn.textContent = `❤️ 精力 ${pc.energy ?? "--"}/${pc.max_energy ?? "--"} ▾`;
+      el.statusShortcutBtn.textContent = `❤️ 精力 ${_nn(pc.energy, () => "--")}/${_nn(pc.max_energy, () => "--")} ▾`;
       el.toggleDiceBtn.textContent = "🎲 掷骰";
     }
-    if (!el.statusShortcutPanel?.classList.contains("hidden")) {
+    if (!_oc(el.statusShortcutPanel, (_v89) => _v89.classList.contains("hidden"))) {
       renderStatusShortcutPanel(data);
     }
   } else {
-    el.statusShortcutBtn?.classList.add("hidden");
-    el.statusShortcutPanel?.classList.add("hidden");
+    _oc(el.statusShortcutBtn, (_v90) => _v90.classList.add("hidden"));
+    _oc(el.statusShortcutPanel, (_v91) => _v91.classList.add("hidden"));
     el.toggleDiceBtn.textContent = "🎲 掷骰";
   }
 
@@ -733,14 +733,14 @@ function parseSessionBlocks(activeSessionRaw) {
 }
 
 function findBookmarkForStream(data, campaignId, turnLabel) {
-  const items = data?.bookmarks?.items || [];
+  const items = _oc(data, (_v92) => _oc(_v92.bookmarks, (_v93) => _v93.items)) || [];
   if (!turnLabel || !campaignId) return null;
   return items.find((b) => b.campaignId === campaignId && b.turnLabel === turnLabel) || null;
 }
 
 function openBookmarkModal(ctx) {
   const data = appState.data;
-  const cats = data?.bookmarks?.categories || ["名场面", "情感高光", "推理线索", "战斗名局", "设定伏笔"];
+  const cats = _oc(data, (_v94) => _oc(_v94.bookmarks, (_v95) => _v95.categories)) || ["名场面", "情感高光", "推理线索", "战斗名局", "设定伏笔"];
   const selectedCat = ctx.category && cats.includes(ctx.category) ? ctx.category : cats[0];
   appState.bmModalCtx = {
     ...ctx,
@@ -754,7 +754,7 @@ function openBookmarkModal(ctx) {
   el.deleteBmModalBtn.classList.toggle("hidden", !ctx.id);
 
   const renderModalChips = () => {
-    const curCat = appState.bmModalCtx?.selectedCategory || cats[0];
+    const curCat = _oc(appState.bmModalCtx, (_v96) => _v96.selectedCategory) || cats[0];
     el.bmCatChips.innerHTML = cats
       .map((c) => `<button class="cat-pill ${curCat === c ? "active" : ""}" type="button" data-bm-pick-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`)
       .join("");
@@ -774,12 +774,12 @@ function resolveSpeakerAvatar(data, role, label) {
   if (role === "player") return { text: "你", avatar: "" };
   if (role === "prologue") return { text: "序", avatar: "" };
   const cleanLabel = String(label || "").replace(/^🎭\s*/, "").replace(/^🐱\s*/, "").trim();
-  const npcs = data?.characters?.npcs || [];
-  const matched = npcs.find((n) => cleanLabel && (n.frontmatter?.name === cleanLabel || cleanLabel.includes(n.frontmatter?.name || "___")));
-  if (matched?.frontmatter?.avatar) {
+  const npcs = _oc(data, (_v97) => _oc(_v97.characters, (_v98) => _v98.npcs)) || [];
+  const matched = npcs.find((n) => cleanLabel && (_oc(n.frontmatter, (_v99) => _v99.name) === cleanLabel || cleanLabel.includes(_oc(n.frontmatter, (_v100) => _v100.name) || "___")));
+  if (_oc(matched, (_v101) => _oc(_v101.frontmatter, (_v102) => _v102.avatar))) {
     return { text: cleanLabel.slice(0, 1) || "D", avatar: matched.frontmatter.avatar };
   }
-  return { text: label?.includes("基米") ? "🐱" : (cleanLabel.slice(0, 1) || "D"), avatar: "" };
+  return { text: _oc(label, (_v103) => _v103.includes("基米")) ? "🐱" : (cleanLabel.slice(0, 1) || "D"), avatar: "" };
 }
 
 function renderMessageCard(item, extraMeta = "", favCtx = null, footerHtml = "") {
@@ -824,7 +824,7 @@ function formatMetaBadge(model, elapsedMs, usage) {
   const parts = [];
   if (model) parts.push(model.replace(/^claude-/, "").replace(/^gemini-/, "g-"));
   if (Number.isFinite(elapsedMs) && elapsedMs > 0) parts.push(`${(elapsedMs / 1000).toFixed(1)}s`);
-  if (usage?.total_tokens) {
+  if (_oc(usage, (_v104) => _v104.total_tokens)) {
     const k = usage.total_tokens >= 1000 ? `${(usage.total_tokens / 1000).toFixed(1)}k` : `${usage.total_tokens}`;
     parts.push(`${k} tok`);
   }
@@ -833,7 +833,7 @@ function formatMetaBadge(model, elapsedMs, usage) {
 
 function renderDirectChatStream(data, blocks) {
   const thread = getActiveChatThread(data);
-  const messages = thread?.messages || [];
+  const messages = _oc(thread, (_v105) => _v105.messages) || [];
 
   if (messages.length === 0 && !appState.isSending) {
     blocks.push(
@@ -850,7 +850,7 @@ function renderDirectChatStream(data, blocks) {
             "顶部右侧可以直接切换 **Gemini 4 / Claude Opus / Sonnet** 模型，点右上角 `📋` 也能打开表单快速新建角色和世界书 ✨",
           ].join("\n"),
         },
-        thread?.title || ""
+        _oc(thread, (_v106) => _v106.title) || ""
       )
     );
   } else {
@@ -863,21 +863,21 @@ function renderDirectChatStream(data, blocks) {
       } else {
         const meta = formatMetaBadge(m.model, m.elapsedMs, m.usage);
         const turnLabel = `对话 #${i + 1}`;
-        const existingBm = findBookmarkForStream(data, thread?.id || "chat:default", turnLabel);
+        const existingBm = findBookmarkForStream(data, _oc(thread, (_v107) => _v107.id) || "chat:default", turnLabel);
         blocks.push(
           renderMessageCard(
             { role: "dm", label: "🐱 基米奈", text: m.text, filesChanged: m.filesChanged },
             meta,
             {
-              id: existingBm?.id || null,
-              campaignId: thread?.id || "chat:default",
-              campaignTitle: thread?.title || "直接对话",
+              id: _oc(existingBm, (_v108) => _v108.id) || null,
+              campaignId: _oc(thread, (_v109) => _v109.id) || "chat:default",
+              campaignTitle: _oc(thread, (_v110) => _v110.title) || "直接对话",
               turnLabel,
               sourceFile: "direct_chat",
               playerText: prevUserMsg,
               dmText: m.text,
-              category: existingBm?.category || "",
-              note: existingBm?.note || "",
+              category: _oc(existingBm, (_v111) => _v111.category) || "",
+              note: _oc(existingBm, (_v112) => _v112.note) || "",
               existingBm,
             }
           )
@@ -888,8 +888,8 @@ function renderDirectChatStream(data, blocks) {
 }
 
 function buildTurnFooterHtml(data, campId, turn) {
-  if (turn < 1 || appState.isSending || data.server?.isRunning) return "";
-  const st = data.server?.lastTurnStats;
+  if (turn < 1 || appState.isSending || _oc(data.server, (_v113) => _v113.isRunning)) return "";
+  const st = _oc(data.server, (_v114) => _v114.lastTurnStats);
   let statText = `第 ${turn} 轮完成`;
   if (st && st.turn === turn) {
     const badge = formatMetaBadge(st.model, st.elapsedMs, st.usage);
@@ -910,27 +910,27 @@ function buildTurnFooterHtml(data, campId, turn) {
 }
 
 function getGreetingCtx(data) {
-  const npcs = data?.characters?.npcs || [];
-  const multiNpc = npcs.find((n) => Array.isArray(n.frontmatter?.greetings) && n.frontmatter.greetings.length > 1);
+  const npcs = _oc(data, (_v115) => _oc(_v115.characters, (_v116) => _v116.npcs)) || [];
+  const multiNpc = npcs.find((n) => Array.isArray(_oc(n.frontmatter, (_v117) => _v117.greetings)) && n.frontmatter.greetings.length > 1);
   if (!multiNpc) return null;
   const greetings = multiNpc.frontmatter.greetings;
   const sessionTxt = String(data.activeSession || "").trim();
   let curIdx = greetings.findIndex((g) => sessionTxt && sessionTxt.includes(String(g).trim().slice(0, 36)));
   if (curIdx < 0) curIdx = 0;
   return {
-    name: multiNpc.frontmatter?.name || "角色",
+    name: _oc(multiNpc.frontmatter, (_v118) => _v118.name) || "角色",
     greetings,
     curIdx,
   };
 }
 
 function renderRpStream(data, blocks) {
-  const dmFm = data.dmOutput?.frontmatter || {};
-  const dmBodyClean = cleanDisplayMarkdown(data.dmOutput?.body || "");
-  const turn = dmFm.turn ?? data.currentState?.frontmatter?.turn ?? 0;
+  const dmFm = _oc(data.dmOutput, (_v119) => _v119.frontmatter) || {};
+  const dmBodyClean = cleanDisplayMarkdown(_oc(data.dmOutput, (_v120) => _v120.body) || "");
+  const turn = _nn(_nn(dmFm.turn, () => _oc(data.currentState, (_v121) => _oc(_v121.frontmatter, (_v122) => _v122.turn))), () => 0);
   const camp = getActiveCampaign(data);
-  const campId = camp?.id || "rp:default";
-  const campTitle = camp?.title || "默认跑团";
+  const campId = _oc(camp, (_v123) => _v123.id) || "rp:default";
+  const campTitle = _oc(camp, (_v124) => _v124.title) || "默认跑团";
 
   const greetCtx = turn === 0 ? getGreetingCtx(data) : null;
   if (greetCtx) {
@@ -973,15 +973,15 @@ function renderRpStream(data, blocks) {
         const footerHtml = idx === lastDmIdx ? buildTurnFooterHtml(data, campId, turn) : "";
         blocks.push(
           renderMessageCard(item, "", {
-            id: existingBm?.id || null,
+            id: _oc(existingBm, (_v125) => _v125.id) || null,
             campaignId: campId,
             campaignTitle: campTitle,
             turnLabel: tLabel,
             sourceFile: "active_session.md",
             playerText: lastTurnPlayerText,
             dmText: item.text,
-            category: existingBm?.category || "",
-            note: existingBm?.note || "",
+            category: _oc(existingBm, (_v126) => _v126.category) || "",
+            note: _oc(existingBm, (_v127) => _v127.note) || "",
             existingBm,
           }, footerHtml)
         );
@@ -992,7 +992,7 @@ function renderRpStream(data, blocks) {
 
     const hasDmTurnInSession = dmIndices.length > 0;
     if (turn > 0 && !hasDmTurnInSession) {
-      const pIc = data.playerInput?.sections?.ic || "";
+      const pIc = _oc(data.playerInput, (_v128) => _oc(_v128.sections, (_v129) => _v129.ic)) || "";
       if (pIc) {
         blocks.push(renderMessageCard({ role: "player", label: "你", text: pIc }));
       }
@@ -1001,15 +1001,15 @@ function renderRpStream(data, blocks) {
         const existingBm = findBookmarkForStream(data, campId, tLabel);
         blocks.push(
           renderMessageCard({ role: "dm", label: "🎭 DM", text: dmBodyClean }, dmFm.timestamp || "", {
-            id: existingBm?.id || null,
+            id: _oc(existingBm, (_v130) => _v130.id) || null,
             campaignId: campId,
             campaignTitle: campTitle,
             turnLabel: tLabel,
             sourceFile: "dm_output.md",
             playerText: pIc,
             dmText: dmBodyClean,
-            category: existingBm?.category || "",
-            note: existingBm?.note || "",
+            category: _oc(existingBm, (_v131) => _v131.category) || "",
+            note: _oc(existingBm, (_v132) => _v132.note) || "",
             existingBm,
           }, buildTurnFooterHtml(data, campId, turn))
         );
@@ -1024,12 +1024,12 @@ function renderRpStream(data, blocks) {
       const parsed = parseSessionBlocks(data.activeSession);
       for (const item of parsed) blocks.push(renderMessageCard(item, dmFm.timestamp || ""));
     } else {
-      const pIc = data.playerInput?.sections?.ic || "";
+      const pIc = _oc(data.playerInput, (_v133) => _oc(_v133.sections, (_v134) => _v134.ic)) || "";
       if (pIc) {
         blocks.push(
           renderMessageCard(
             { role: "player", label: "你", text: pIc },
-            `第 ${data.playerInput.frontmatter?.turn ?? turn} 轮`
+            `第 ${_nn(_oc(data.playerInput.frontmatter, (_v6) => _v6.turn), () => turn)} 轮`
           )
         );
       }
@@ -1038,15 +1038,15 @@ function renderRpStream(data, blocks) {
         const existingBm = findBookmarkForStream(data, campId, tLabel);
         blocks.push(
           renderMessageCard({ role: "dm", label: "🎭 DM", text: dmBodyClean }, dmFm.timestamp || "", {
-            id: existingBm?.id || null,
+            id: _oc(existingBm, (_v135) => _v135.id) || null,
             campaignId: campId,
             campaignTitle: campTitle,
             turnLabel: tLabel,
             sourceFile: "active_session.md",
             playerText: pIc,
             dmText: dmBodyClean,
-            category: existingBm?.category || "",
-            note: existingBm?.note || "",
+            category: _oc(existingBm, (_v136) => _v136.category) || "",
+            note: _oc(existingBm, (_v137) => _v137.note) || "",
             existingBm,
           }, buildTurnFooterHtml(data, campId, turn))
         );
@@ -1062,8 +1062,8 @@ function renderRpStream(data, blocks) {
 function renderStory(data) {
   appState.renderedFavEntries = [];
   const blocks = [];
-  if (!data.server?.agy?.available) {
-    const authActions = data.server?.isLocalAdmin
+  if (!_oc(data.server, (_v138) => _oc(_v138.agy, (_v139) => _v139.available))) {
+    const authActions = _oc(data.server, (_v140) => _v140.isLocalAdmin)
       ? `<div class="error-actions">
           <button class="btn-xs accent" id="launchAgyAuthBtn" type="button">🔑 在独立窗口启动 agy 授权 / 安装</button>
           <button class="btn-xs" id="recheckAgyAuthBtn" type="button">🔄 重新检测</button>
@@ -1077,33 +1077,33 @@ function renderStory(data) {
   if (isRpChannel()) renderRpStream(data, blocks);
   else renderDirectChatStream(data, blocks);
 
-  const serverRunning = Boolean(data.server?.isRunning);
-  if (serverRunning && data.server?.turnPurpose === "rp" && data.server?.pendingText && isRpChannel()) {
+  const serverRunning = Boolean(_oc(data.server, (_v141) => _v141.isRunning));
+  if (serverRunning && _oc(data.server, (_v142) => _v142.turnPurpose) === "rp" && _oc(data.server, (_v143) => _v143.pendingText) && isRpChannel()) {
     blocks.push(renderMessageCard({ role: "player", label: "你", text: data.server.pendingText }, "已提交"));
   } else if (appState.isSending && !serverRunning && appState.pendingIcText) {
     blocks.push(renderMessageCard({ role: "player", label: "你", text: appState.pendingIcText }, "发送中"));
   }
 
   if (appState.isSending || serverRunning) {
-    const startMs = appState.turnStartMs || data.server?.turnStartedAt || Date.now();
+    const startMs = appState.turnStartMs || _oc(data.server, (_v144) => _v144.turnStartedAt) || Date.now();
     const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-    const purpose = data.server?.turnPurpose === "archive"
+    const purpose = _oc(data.server, (_v145) => _v145.turnPurpose) === "archive"
       ? "📦 正在备份旧实录并浓缩记忆进 summary.md…"
-      : data.server?.turnPurpose === "chat" || !isRpChannel()
+      : _oc(data.server, (_v146) => _v146.turnPurpose) === "chat" || !isRpChannel()
       ? "基米奈正在后台处理（锁屏/切屏也不丢消息）…"
       : "DM 正在后台推演（锁屏/切屏也不丢消息）…";
     blocks.push(
       `<div class="thinking-card" id="thinkingCard"><span class="pulse-dot"></span><span>${purpose} <strong id="elapsedSec">${sec}s</strong></span></div>`
     );
-    if (data.server?.liveStreamText) {
+    if (_oc(data.server, (_v147) => _v147.liveStreamText)) {
       blocks.push(
         renderMessageCard({ role: "dm", label: "⚡ 实时输出中…", text: data.server.liveStreamText })
       );
     }
   }
 
-  if (data.server?.lastError) {
-    const failed = data.server?.lastFailedJob;
+  if (_oc(data.server, (_v148) => _v148.lastError)) {
+    const failed = _oc(data.server, (_v149) => _v149.lastFailedJob);
     const actionsHtml = failed
       ? `<div class="error-actions">
           <button class="btn-xs accent" id="retryFailedBtn" type="button">🔄 重新发送</button>
@@ -1116,21 +1116,21 @@ function renderStory(data) {
 
   el.storyContainer.innerHTML = blocks.join("");
 
-  document.getElementById("launchAgyAuthBtn")?.addEventListener("click", async () => {
+  _oc(document.getElementById("launchAgyAuthBtn"), (_v150) => _v150.addEventListener("click", async () => {
     try {
       const json = await apiPost("/api/setup/agy-login", {});
       showToast(json.message);
     } catch (err) { showToast(err.message); }
-  });
-  document.getElementById("recheckAgyAuthBtn")?.addEventListener("click", async () => {
+  }));
+  _oc(document.getElementById("recheckAgyAuthBtn"), (_v151) => _v151.addEventListener("click", async () => {
     try {
       const json = await apiPost("/api/models/refresh", {});
       appState.data = json;
       renderHeader(json);
       renderStory(json);
-      showToast(json.server?.agy?.available ? "✅ agy CLI 已就绪！" : "暂未检测到登录状态，请在弹出的终端中完成登录后重试。");
+      showToast(_oc(json.server, (_v152) => _oc(_v152.agy, (_v153) => _v153.available)) ? "✅ agy CLI 已就绪！" : "暂未检测到登录状态，请在弹出的终端中完成登录后重试。");
     } catch (err) { showToast(err.message); }
-  });
+  }));
 
   el.storyContainer.querySelectorAll("[data-launch-world]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1152,8 +1152,8 @@ function renderStory(data) {
     btn.addEventListener("click", async () => {
       const targetTurn = Number(btn.dataset.forkTurn);
       const sourceCampaignId = btn.dataset.campId;
-      const camp = (appState.data?.campaigns || []).find((c) => c.id === sourceCampaignId);
-      const defaultTitle = `${camp?.title || "跑团线"} · T${targetTurn}分叉`;
+      const camp = (_oc(appState.data, (_v154) => _v154.campaigns) || []).find((c) => c.id === sourceCampaignId);
+      const defaultTitle = `${_oc(camp, (_v7) => _v7.title) || "跑团线"} · T${targetTurn}分叉`;
       const nextTitle = window.prompt(`从第 ${targetTurn} 轮开出平行分叉新档，请填写分叉名称：`, defaultTitle);
       if (nextTitle === null) return;
       try {
@@ -1162,10 +1162,10 @@ function renderStory(data) {
           targetTurn,
           title: nextTitle.trim() || defaultTitle,
         });
-        appState.activeChannel = json.session?.id || appState.activeChannel;
+        appState.activeChannel = _oc(json.session, (_v155) => _v155.id) || appState.activeChannel;
         localStorage.setItem("rp_active_channel", appState.activeChannel);
         appState.data = json;
-        appState.lastSignature = json.server?.stateTag || "";
+        appState.lastSignature = _oc(json.server, (_v156) => _v156.stateTag) || "";
         renderHeader(json);
         renderStory(json);
         scrollToBottom();
@@ -1179,13 +1179,13 @@ function renderStory(data) {
   el.storyContainer.querySelectorAll("[data-greet-dir]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const ctx = appState.greetingCtx;
-      if (!ctx || !ctx.greetings?.length) return;
+      if (!ctx || !_oc(ctx.greetings, (_v157) => _v157.length)) return;
       const dir = Number(btn.dataset.greetDir) || 1;
       const nextIdx = (ctx.curIdx + dir + ctx.greetings.length) % ctx.greetings.length;
       try {
         const json = await apiPost("/api/greeting", { greetingText: ctx.greetings[nextIdx] });
         appState.data = json;
-        appState.lastSignature = json.server?.stateTag || "";
+        appState.lastSignature = _oc(json.server, (_v158) => _v158.stateTag) || "";
         renderHeader(json);
         renderStory(json);
         showToast(`已切换至开场白 ${nextIdx + 1}/${ctx.greetings.length}`);
@@ -1203,7 +1203,7 @@ function renderStory(data) {
       try {
         const json = await apiPost("/api/turn/rollback", { campaignId: campId, targetTurn });
         appState.data = json;
-        appState.lastSignature = json.server?.stateTag || "";
+        appState.lastSignature = _oc(json.server, (_v159) => _v159.stateTag) || "";
         renderHeader(json);
         renderStory(json);
         showToast(json.message || "已无损回退");
@@ -1221,9 +1221,9 @@ function renderStory(data) {
       try {
         const json = await apiPost("/api/turn/rewrite", { campaignId: campId });
         appState.data = json;
-        appState.lastSignature = json.server?.stateTag || "";
-        appState.isSending = Boolean(json.server?.isRunning);
-        appState.turnStartMs = json.server?.turnStartedAt || Date.now();
+        appState.lastSignature = _oc(json.server, (_v160) => _v160.stateTag) || "";
+        appState.isSending = Boolean(_oc(json.server, (_v161) => _v161.isRunning));
+        appState.turnStartMs = _oc(json.server, (_v162) => _v162.turnStartedAt) || Date.now();
         el.sendBtn.disabled = appState.isSending;
         renderHeader(json);
         renderStory(json);
@@ -1235,13 +1235,13 @@ function renderStory(data) {
     });
   });
 
-  document.getElementById("retryFailedBtn")?.addEventListener("click", async () => {
+  _oc(document.getElementById("retryFailedBtn"), (_v163) => _v163.addEventListener("click", async () => {
     try {
       const json = await apiPost("/api/retry", {});
       appState.data = json;
-      appState.lastSignature = json.server?.stateTag || "";
-      appState.isSending = Boolean(json.server?.isRunning);
-      appState.turnStartMs = json.server?.turnStartedAt || Date.now();
+      appState.lastSignature = _oc(json.server, (_v164) => _v164.stateTag) || "";
+      appState.isSending = Boolean(_oc(json.server, (_v165) => _v165.isRunning));
+      appState.turnStartMs = _oc(json.server, (_v166) => _v166.turnStartedAt) || Date.now();
       el.sendBtn.disabled = appState.isSending;
       renderHeader(json);
       renderStory(json);
@@ -1249,10 +1249,10 @@ function renderStory(data) {
     } catch (err) {
       showToast(err.message);
     }
-  });
+  }));
 
-  document.getElementById("editFailedBtn")?.addEventListener("click", async () => {
-    const failed = appState.data?.server?.lastFailedJob;
+  _oc(document.getElementById("editFailedBtn"), (_v167) => _v167.addEventListener("click", async () => {
+    const failed = _oc(appState.data, (_v168) => _oc(_v168.server, (_v169) => _v169.lastFailedJob));
     if (failed) {
       el.icInput.value = failed.purpose === "chat" ? (failed.text || "") : (failed.icText || "");
       if (failed.purpose === "rp" && failed.oocText) {
@@ -1263,26 +1263,26 @@ function renderStory(data) {
       el.icInput.focus();
     }
     try {
-      const json = await apiPost("/api/error/clear", { popUserMsg: failed?.purpose === "chat" });
+      const json = await apiPost("/api/error/clear", { popUserMsg: _oc(failed, (_v170) => _v170.purpose) === "chat" });
       appState.data = json;
-      appState.lastSignature = json.server?.stateTag || "";
+      appState.lastSignature = _oc(json.server, (_v171) => _v171.stateTag) || "";
       renderHeader(json);
       renderStory(json);
     } catch (err) {
       showToast(err.message);
     }
-  });
+  }));
 
-  document.getElementById("clearErrBtn")?.addEventListener("click", async () => {
+  _oc(document.getElementById("clearErrBtn"), (_v172) => _v172.addEventListener("click", async () => {
     try {
       const json = await apiPost("/api/error/clear", { popUserMsg: false });
       appState.data = json;
-      appState.lastSignature = json.server?.stateTag || "";
+      appState.lastSignature = _oc(json.server, (_v173) => _v173.stateTag) || "";
       renderStory(json);
     } catch (err) {
       showToast(err.message);
     }
-  });
+  }));
 }
 
 const drawer = createDrawerController({
@@ -1298,7 +1298,7 @@ const drawer = createDrawerController({
       localStorage.setItem("rp_active_channel", nextChannel);
     }
     appState.data = json;
-    appState.lastSignature = json.server?.stateTag || "";
+    appState.lastSignature = _oc(json.server, (_v174) => _v174.stateTag) || "";
     renderHeader(json);
     renderStory(json);
     if (!el.sheetBackdrop.classList.contains("hidden")) {
@@ -1307,8 +1307,8 @@ const drawer = createDrawerController({
     if (shouldScroll) scrollToBottom();
   },
   switchToBuilder: (prefillText) => {
-    const chats = appState.data?.chats || [];
-    const target = chats[0]?.id || "chat:default";
+    const chats = _oc(appState.data, (_v175) => _v175.chats) || [];
+    const target = _oc(chats[0], (_v176) => _v176.id) || "chat:default";
     appState.activeChannel = target;
     localStorage.setItem("rp_active_channel", target);
     el.sheetBackdrop.classList.add("hidden");
@@ -1348,7 +1348,7 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   if (!json.ok) throw new Error(json.error || "读取状态失败");
 
   if (json.unchanged) {
-    if (json.server?.isRunning && !appState.pollTimer) {
+    if (_oc(json.server, (_v177) => _v177.isRunning) && !appState.pollTimer) {
       appState.isSending = true;
       appState.turnStartMs = json.server.turnStartedAt || Date.now();
       el.sendBtn.disabled = true;
@@ -1357,13 +1357,13 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
     return;
   }
 
-  const nextSig = json.server?.stateTag || "";
+  const nextSig = _oc(json.server, (_v178) => _v178.stateTag) || "";
   if (onlyIfChanged && nextSig && nextSig === appState.lastSignature) return;
 
-  const wasRunning = Boolean(appState.data?.server?.isRunning || appState.isSending);
+  const wasRunning = Boolean(_oc(appState.data, (_v179) => _oc(_v179.server, (_v180) => _v180.isRunning)) || appState.isSending);
   appState.lastSignature = nextSig;
   appState.data = json;
-  const nowRunning = Boolean(json.server?.isRunning);
+  const nowRunning = Boolean(_oc(json.server, (_v181) => _v181.isRunning));
 
   if (nowRunning) {
     appState.isSending = true;
@@ -1380,7 +1380,7 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
 
   renderHeader(json);
   renderStory(json);
-  if (!el.turnJumpPanel?.classList.contains("hidden")) {
+  if (!_oc(el.turnJumpPanel, (_v182) => _v182.classList.contains("hidden"))) {
     renderTurnJumpPanel(json);
   }
   if (!el.sheetBackdrop.classList.contains("hidden")) {
@@ -1412,7 +1412,7 @@ function stopProgressLoops() {
 }
 
 async function submitMessage() {
-  if (appState.isSending || appState.data?.server?.isRunning) return;
+  if (appState.isSending || _oc(appState.data, (_v183) => _oc(_v183.server, (_v184) => _v184.isRunning))) return;
   const icText = el.icInput.value.trim();
   const oocText = el.oocInput.value.trim();
 
@@ -1434,7 +1434,7 @@ async function submitMessage() {
     const endpoint = isRpChannel() ? "/api/turn" : "/api/chat";
     const camp = getActiveCampaign(appState.data);
     const payload = isRpChannel()
-      ? { campaignId: camp?.id, icText, oocText, clientMsgId }
+      ? { campaignId: _oc(camp, (_v185) => _v185.id), icText, oocText, clientMsgId }
       : { threadId: appState.activeChannel, text: icText, clientMsgId };
     const json = await apiPost(endpoint, payload);
 
@@ -1443,12 +1443,12 @@ async function submitMessage() {
     el.oocInput.value = "";
     autoResizeTextarea();
     appState.data = json;
-    appState.lastSignature = json.server?.stateTag || "";
-    appState.turnStartMs = json.server?.turnStartedAt || appState.turnStartMs;
+    appState.lastSignature = _oc(json.server, (_v186) => _v186.stateTag) || "";
+    appState.turnStartMs = _oc(json.server, (_v187) => _v187.turnStartedAt) || appState.turnStartMs;
     renderHeader(json);
     renderStory(json);
     scrollToBottom();
-    if (json.server?.isRunning) {
+    if (_oc(json.server, (_v188) => _v188.isRunning)) {
       startProgressLoops();
     } else {
       appState.isSending = false;
@@ -1466,7 +1466,7 @@ async function submitMessage() {
 }
 
 async function triggerArchive() {
-  if (appState.isSending || appState.data?.server?.isRunning) {
+  if (appState.isSending || _oc(appState.data, (_v189) => _oc(_v189.server, (_v190) => _v190.isRunning))) {
     return showToast("当前有任务正在进行中，请稍后再归档");
   }
   const ok = window.confirm("将把较早的回合完整备份到 sessions/logs/archive-*.md，并浓缩重点到 summary.md（保留最近几轮原文）。确认归档？");
@@ -1475,9 +1475,9 @@ async function triggerArchive() {
     const json = await apiPost("/api/archive", {});
     el.sheetBackdrop.classList.add("hidden");
     appState.data = json;
-    appState.lastSignature = json.server?.stateTag || "";
-    appState.isSending = Boolean(json.server?.isRunning);
-    appState.turnStartMs = json.server?.turnStartedAt || Date.now();
+    appState.lastSignature = _oc(json.server, (_v191) => _v191.stateTag) || "";
+    appState.isSending = Boolean(_oc(json.server, (_v192) => _v192.isRunning));
+    appState.turnStartMs = _oc(json.server, (_v193) => _v193.turnStartedAt) || Date.now();
     el.sendBtn.disabled = appState.isSending;
     renderHeader(json);
     renderStory(json);
@@ -1495,13 +1495,13 @@ function showDiceResult(text, attachText = "") {
     : "";
   el.diceResultBox.innerHTML = `<span>🎲 ${escapeHtml(text)}</span>${attachBtn}`;
   el.diceResultBox.classList.remove("hidden");
-  document.getElementById("attachDiceBtn")?.addEventListener("click", () => {
+  _oc(document.getElementById("attachDiceBtn"), (_v194) => _v194.addEventListener("click", () => {
     const cur = el.icInput.value.trim();
     el.icInput.value = cur ? `${cur}\n${attachText}` : attachText;
     autoResizeTextarea();
     el.icInput.focus();
     showToast("已将真实骰点填入行动框");
-  });
+  }));
 }
 
 async function runDice(expr) {
@@ -1516,10 +1516,10 @@ async function runDice(expr) {
 function renderDiceTray(data) {
   if (!el.diceTrayBody) return;
   const camp = getActiveCampaign(data);
-  const sys = camp?.rulesystem || data.server?.rulesystem || "narrative";
+  const sys = _oc(camp, (_v195) => _v195.rulesystem) || _oc(data.server, (_v196) => _v196.rulesystem) || "narrative";
   const pcObj = getActivePc(data);
-  const fm = pcObj?.frontmatter || {};
-  const sig = `${sys}|${pcObj?.key || ""}|${fm.san ?? ""}|${fm.luck ?? ""}|${fm.hp ?? ""}|${JSON.stringify(fm.skills || {})}`;
+  const fm = _oc(pcObj, (_v197) => _v197.frontmatter) || {};
+  const sig = `${sys}|${_oc(pcObj, (_v8) => _v8.key) || ""}|${_nn(fm.san, () => "")}|${_nn(fm.luck, () => "")}|${_nn(fm.hp, () => "")}|${JSON.stringify(fm.skills || {})}`;
   if (appState.lastDiceTraySig === sig) return;
   appState.lastDiceTraySig = sig;
 
@@ -1530,8 +1530,8 @@ function renderDiceTray(data) {
     const skills = Object.entries(pcSkillsObj);
     const defaultSkills = data.cocDefaultSkills || {};
     const allKnownSkillNames = Array.from(new Set([...Object.keys(pcSkillsObj), ...Object.keys(defaultSkills)]));
-    const luckVal = Number(fm.luck ?? 50);
-    const sanVal = Number(fm.san ?? 55);
+    const luckVal = Number(_nn(fm.luck, () => 50));
+    const sanVal = Number(_nn(fm.san, () => 55));
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
         <span class="trpg-label">CoC 技能检定:</span>
@@ -1550,7 +1550,7 @@ function renderDiceTray(data) {
         <datalist id="cocDefaultSkillList">
           ${allKnownSkillNames.map((n) => `<option value="${escapeHtml(n)}"></option>`).join("")}
         </datalist>
-        <input class="trpg-mini-input" id="cocCustomTarget" type="number" value="${Number(pcSkillsObj["侦查"] ?? defaultSkills["侦查"] ?? 25)}" min="0" max="100" title="目标成功率" />
+        <input class="trpg-mini-input" id="cocCustomTarget" type="number" value="${Number(_nn(_nn(pcSkillsObj["侦查"], () => defaultSkills["侦查"]), () => 25))}" min="0" max="100" title="目标成功率" />
         <span class="trpg-label" id="cocSkillMatchHint" style="font-size:11px;">卡面值</span>
         <button class="chip-btn accent" id="cocCustomRollBtn" type="button">检定 d100</button>
       </div>
@@ -1569,7 +1569,7 @@ function renderDiceTray(data) {
     const customTargetEl = document.getElementById("cocCustomTarget");
     const matchHintEl = document.getElementById("cocSkillMatchHint");
     const syncCustomSkillTarget = () => {
-      const typed = String(customSkillEl?.value || "").trim();
+      const typed = String(_oc(customSkillEl, (_v198) => _v198.value) || "").trim();
       if (!typed) {
         if (matchHintEl) matchHintEl.textContent = "自定义";
         return;
@@ -1596,18 +1596,18 @@ function renderDiceTray(data) {
       }
       if (matchHintEl) matchHintEl.textContent = "手动值";
     };
-    customSkillEl?.addEventListener("input", syncCustomSkillTarget);
+    _oc(customSkillEl, (_v199) => _v199.addEventListener("input", syncCustomSkillTarget));
     syncCustomSkillTarget();
 
     const doCocSkill = async (skillName, target) => {
       try {
-        const bp = Number(document.getElementById("cocBpSelect")?.value || 0);
+        const bp = Number(_oc(document.getElementById("cocBpSelect"), (_v200) => _v200.value) || 0);
         const json = await apiPost("/api/trpg/roll-coc", {
-          campaignId: camp?.id,
+          campaignId: _oc(camp, (_v201) => _v201.id),
           skillName,
           target,
           bonusPenalty: bp,
-          pcKey: pcObj?.key,
+          pcKey: _oc(pcObj, (_v202) => _v202.key),
         });
         showDiceResult(json.result.summary, json.result.summary);
       } catch (err) {
@@ -1617,18 +1617,18 @@ function renderDiceTray(data) {
     el.diceTrayBody.querySelectorAll("[data-coc-skill]").forEach((b) => {
       b.addEventListener("click", () => doCocSkill(b.dataset.cocSkill, Number(b.dataset.cocTarget)));
     });
-    document.getElementById("cocCustomRollBtn")?.addEventListener("click", () => {
-      const s = customSkillEl?.value.trim() || "技能";
-      const t = Number(customTargetEl?.value ?? 50);
+    _oc(document.getElementById("cocCustomRollBtn"), (_v203) => _v203.addEventListener("click", () => {
+      const s = _oc(customSkillEl, (_v204) => _v204.value.trim()) || "技能";
+      const t = Number(_nn(_oc(customTargetEl, (_v205) => _v205.value), () => 50));
       doCocSkill(s, t);
-    });
-    document.getElementById("cocSanBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("cocSanBtn"), (_v206) => _v206.addEventListener("click", async () => {
       try {
-        const successLoss = document.getElementById("sanSuccInput")?.value.trim() || "0";
-        const failLoss = document.getElementById("sanFailInput")?.value.trim() || "1d6";
+        const successLoss = _oc(document.getElementById("sanSuccInput"), (_v207) => _v207.value.trim()) || "0";
+        const failLoss = _oc(document.getElementById("sanFailInput"), (_v208) => _v208.value.trim()) || "1d6";
         const json = await apiPost("/api/trpg/san-check", {
-          campaignId: camp?.id,
-          pcKey: pcObj?.key,
+          campaignId: _oc(camp, (_v209) => _v209.id),
+          pcKey: _oc(pcObj, (_v210) => _v210.key),
           successLoss,
           failLoss,
           applyToPc: true,
@@ -1640,10 +1640,10 @@ function renderDiceTray(data) {
       } catch (err) {
         showToast(err.message);
       }
-    });
-    document.getElementById("rollCustomBtn")?.addEventListener("click", () => {
-      runDice(document.getElementById("customDiceInput")?.value || "1d6");
-    });
+    }));
+    _oc(document.getElementById("rollCustomBtn"), (_v211) => _v211.addEventListener("click", () => {
+      runDice(_oc(document.getElementById("customDiceInput"), (_v212) => _v212.value) || "1d6");
+    }));
     return;
   }
 
@@ -1651,7 +1651,7 @@ function renderDiceTray(data) {
     const skills = Object.entries(fm.skills && typeof fm.skills === "object" ? fm.skills : {
       "察觉": 3, "隐匿": 5, "巧手": 5, "游说": 3, "运动": 2,
     });
-    const initMod = Number(fm.initiative_mod ?? fm.initiative ?? 2);
+    const initMod = Number(_nn(_nn(fm.initiative_mod, () => fm.initiative), () => 2));
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
         <span class="trpg-label">5e 检定:</span>
@@ -1680,8 +1680,8 @@ function renderDiceTray(data) {
 
     const doDndRoll = async (label, mod) => {
       try {
-        const mode = document.getElementById("dndModeSelect")?.value || "normal";
-        const dcRaw = document.getElementById("dndDcInput")?.value.trim();
+        const mode = _oc(document.getElementById("dndModeSelect"), (_v213) => _v213.value) || "normal";
+        const dcRaw = _oc(document.getElementById("dndDcInput"), (_v214) => _v214.value.trim());
         const dc = dcRaw ? Number(dcRaw) : null;
         const json = await apiPost("/api/trpg/roll-dnd", { label, mod, dc, mode });
         showDiceResult(json.result.summary, json.result.summary);
@@ -1692,14 +1692,14 @@ function renderDiceTray(data) {
     el.diceTrayBody.querySelectorAll("[data-dnd-label]").forEach((b) => {
       b.addEventListener("click", () => doDndRoll(b.dataset.dndLabel, Number(b.dataset.dndMod)));
     });
-    document.getElementById("dndCustomRollBtn")?.addEventListener("click", () => {
-      const label = document.getElementById("dndCustomLabel")?.value.trim() || "检定";
-      const mod = Number(document.getElementById("dndCustomMod")?.value || 0);
+    _oc(document.getElementById("dndCustomRollBtn"), (_v215) => _v215.addEventListener("click", () => {
+      const label = _oc(document.getElementById("dndCustomLabel"), (_v216) => _v216.value.trim()) || "检定";
+      const mod = Number(_oc(document.getElementById("dndCustomMod"), (_v217) => _v217.value) || 0);
       doDndRoll(label, mod);
-    });
+    }));
     const doRest = async (restType) => {
       try {
-        const json = await apiPost("/api/trpg/rest", { campaignId: camp?.id, pcKey: pcObj?.key, restType });
+        const json = await apiPost("/api/trpg/rest", { campaignId: _oc(camp, (_v218) => _v218.id), pcKey: _oc(pcObj, (_v219) => _v219.key), restType });
         appState.data = json;
         renderHeader(json);
         showDiceResult(json.message, `[${restType === "long" ? "长休" : "短休"}] ${json.message}`);
@@ -1708,11 +1708,11 @@ function renderDiceTray(data) {
         showToast(err.message);
       }
     };
-    document.getElementById("dndShortRestBtn")?.addEventListener("click", () => doRest("short"));
-    document.getElementById("dndLongRestBtn")?.addEventListener("click", () => doRest("long"));
-    document.getElementById("rollCustomBtn")?.addEventListener("click", () => {
-      runDice(document.getElementById("customDiceInput")?.value || "1d8+3");
-    });
+    _oc(document.getElementById("dndShortRestBtn"), (_v220) => _v220.addEventListener("click", () => doRest("short")));
+    _oc(document.getElementById("dndLongRestBtn"), (_v221) => _v221.addEventListener("click", () => doRest("long")));
+    _oc(document.getElementById("rollCustomBtn"), (_v222) => _v222.addEventListener("click", () => {
+      runDice(_oc(document.getElementById("customDiceInput"), (_v223) => _v223.value) || "1d8+3");
+    }));
     return;
   }
 
@@ -1729,9 +1729,9 @@ function renderDiceTray(data) {
   el.diceTrayBody.querySelectorAll("[data-dice]").forEach((btn) => {
     btn.addEventListener("click", () => runDice(btn.dataset.dice));
   });
-  document.getElementById("rollCustomBtn")?.addEventListener("click", () => {
-    runDice(document.getElementById("customDiceInput")?.value || "1d20+3");
-  });
+  _oc(document.getElementById("rollCustomBtn"), (_v224) => _v224.addEventListener("click", () => {
+    runDice(_oc(document.getElementById("customDiceInput"), (_v225) => _v225.value) || "1d20+3");
+  }));
 }
 
 function bindEvents() {
@@ -1740,14 +1740,14 @@ function bindEvents() {
     applyTheme(next);
   });
 
-  el.skinCycleBtn?.addEventListener("click", () => {
+  _oc(el.skinCycleBtn, (_v226) => _v226.addEventListener("click", () => {
     const idx = VISUAL_SKINS.findIndex((s) => s.id === appState.visual);
     const next = VISUAL_SKINS[(idx + 1 + VISUAL_SKINS.length) % VISUAL_SKINS.length];
     applyVisual(next.id);
     showToast(`${t(next.i18nKey, appState.lang)}`);
-  });
+  }));
 
-  el.langCycleBtn?.addEventListener("click", () => {
+  _oc(el.langCycleBtn, (_v227) => _v227.addEventListener("click", () => {
     const idx = SUPPORTED_LANGS.findIndex((l) => l.id === appState.lang);
     const next = SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.length];
     applyLang(next.id);
@@ -1756,26 +1756,26 @@ function bindEvents() {
       renderStory(appState.data);
     }
     showToast(`🌐 ${next.id}`);
-  });
+  }));
 
-  el.homeBtn?.addEventListener("click", openHomeOverlay);
-  el.closeHomeOverlayBtn?.addEventListener("click", () => el.homeOverlayBackdrop?.classList.add("hidden"));
-  el.homeOverlayBackdrop?.addEventListener("click", (e) => {
+  _oc(el.homeBtn, (_v228) => _v228.addEventListener("click", openHomeOverlay));
+  _oc(el.closeHomeOverlayBtn, (_v229) => _v229.addEventListener("click", () => _oc(el.homeOverlayBackdrop, (_v230) => _v230.classList.add("hidden"))));
+  _oc(el.homeOverlayBackdrop, (_v231) => _v231.addEventListener("click", (e) => {
     if (e.target === el.homeOverlayBackdrop) el.homeOverlayBackdrop.classList.add("hidden");
-  });
+  }));
 
   const dismissLanModal = () => {
-    el.lanAuthModalBackdrop?.classList.add("hidden");
-    const pending = appState.data?.devices?.pending || [];
+    _oc(el.lanAuthModalBackdrop, (_v232) => _v232.classList.add("hidden"));
+    const pending = _oc(appState.data, (_v233) => _oc(_v233.devices, (_v234) => _v234.pending)) || [];
     for (const p of pending) appState.dismissedPendingIds.add(p.id);
     if (appState.data) renderLanBanner(appState.data);
   };
-  el.closeLanAuthModalBtn?.addEventListener("click", dismissLanModal);
-  el.lanAuthModalBackdrop?.addEventListener("click", (e) => {
+  _oc(el.closeLanAuthModalBtn, (_v235) => _v235.addEventListener("click", dismissLanModal));
+  _oc(el.lanAuthModalBackdrop, (_v236) => _v236.addEventListener("click", (e) => {
     if (e.target === el.lanAuthModalBackdrop) dismissLanModal();
-  });
+  }));
 
-  el.turnJumpBtn?.addEventListener("click", () => {
+  _oc(el.turnJumpBtn, (_v237) => _v237.addEventListener("click", () => {
     if (!el.turnJumpPanel) return;
     el.turnJumpPanel.classList.toggle("hidden");
     const open = !el.turnJumpPanel.classList.contains("hidden");
@@ -1783,15 +1783,15 @@ function bindEvents() {
     if (open && appState.data) {
       renderTurnJumpPanel(appState.data);
     }
-  });
+  }));
 
-  el.turnBadge?.addEventListener("click", (e) => {
+  _oc(el.turnBadge, (_v238) => _v238.addEventListener("click", (e) => {
     if (!isRpChannel()) return;
     e.stopPropagation();
-    el.turnJumpBtn?.click();
-  });
+    _oc(el.turnJumpBtn, (_v239) => _v239.click());
+  }));
 
-  el.statusShortcutBtn?.addEventListener("click", () => {
+  _oc(el.statusShortcutBtn, (_v240) => _v240.addEventListener("click", () => {
     if (!el.statusShortcutPanel) return;
     el.statusShortcutPanel.classList.toggle("hidden");
     const open = !el.statusShortcutPanel.classList.contains("hidden");
@@ -1799,9 +1799,9 @@ function bindEvents() {
     if (open && appState.data) {
       renderStatusShortcutPanel(appState.data);
     }
-  });
+  }));
 
-  el.quickPresetBtn?.addEventListener("click", () => openDrawerTab("presets"));
+  _oc(el.quickPresetBtn, (_v241) => _v241.addEventListener("click", () => openDrawerTab("presets")));
 
   el.viewModeBtn.addEventListener("click", () => {
     appState.viewMode = appState.viewMode === "chat" ? "latest" : "chat";
@@ -1853,7 +1853,7 @@ function bindEvents() {
   });
 
   el.execModeBtn.addEventListener("click", async () => {
-    const cur = appState.data?.server?.executionMode || "tavern";
+    const cur = _oc(appState.data, (_v242) => _oc(_v242.server, (_v243) => _v243.executionMode)) || "tavern";
     const next = cur === "tavern" ? "agent" : "tavern";
     try {
       const json = await apiPost("/api/mode", { executionMode: next });
@@ -1867,7 +1867,7 @@ function bindEvents() {
 
   el.lengthModeBtn.addEventListener("click", async () => {
     const order = ["epic", "rich", "standard"];
-    const cur = appState.data?.server?.lengthMode || "epic";
+    const cur = _oc(appState.data, (_v244) => _oc(_v244.server, (_v245) => _v245.lengthMode)) || "epic";
     const next = order[(order.indexOf(cur) + 1) % order.length];
     try {
       const json = await apiPost("/api/mode", { lengthMode: next });
@@ -1893,11 +1893,11 @@ function bindEvents() {
     btn.addEventListener("click", () => openDrawerTab(btn.dataset.tab));
   });
 
-  el.closeBmModalBtn?.addEventListener("click", () => el.bmModalBackdrop.classList.add("hidden"));
-  el.bmModalBackdrop?.addEventListener("click", (e) => {
+  _oc(el.closeBmModalBtn, (_v246) => _v246.addEventListener("click", () => el.bmModalBackdrop.classList.add("hidden")));
+  _oc(el.bmModalBackdrop, (_v247) => _v247.addEventListener("click", (e) => {
     if (e.target === el.bmModalBackdrop) el.bmModalBackdrop.classList.add("hidden");
-  });
-  el.saveBmModalBtn?.addEventListener("click", async () => {
+  }));
+  _oc(el.saveBmModalBtn, (_v248) => _v248.addEventListener("click", async () => {
     const ctx = appState.bmModalCtx;
     if (!ctx) return;
     try {
@@ -1917,7 +1917,7 @@ function bindEvents() {
       });
       el.bmModalBackdrop.classList.add("hidden");
       appState.data = json;
-      appState.lastSignature = json.server?.stateTag || "";
+      appState.lastSignature = _oc(json.server, (_v249) => _v249.stateTag) || "";
       renderHeader(json);
       renderStory(json);
       if (!el.sheetBackdrop.classList.contains("hidden")) {
@@ -1927,15 +1927,15 @@ function bindEvents() {
     } catch (err) {
       showToast(err.message);
     }
-  });
-  el.deleteBmModalBtn?.addEventListener("click", async () => {
+  }));
+  _oc(el.deleteBmModalBtn, (_v250) => _v250.addEventListener("click", async () => {
     const ctx = appState.bmModalCtx;
-    if (!ctx?.id) return;
+    if (!_oc(ctx, (_v251) => _v251.id)) return;
     try {
       const json = await apiPost("/api/bookmarks/delete", { id: ctx.id });
       el.bmModalBackdrop.classList.add("hidden");
       appState.data = json;
-      appState.lastSignature = json.server?.stateTag || "";
+      appState.lastSignature = _oc(json.server, (_v252) => _v252.stateTag) || "";
       renderHeader(json);
       renderStory(json);
       if (!el.sheetBackdrop.classList.contains("hidden")) {
@@ -1945,7 +1945,7 @@ function bindEvents() {
     } catch (err) {
       showToast(err.message);
     }
-  });
+  }));
 
   el.toggleDiceBtn.addEventListener("click", () => {
     el.dicePanel.classList.toggle("hidden");
@@ -1959,7 +1959,7 @@ function bindEvents() {
   });
 
   el.loadSampleBtn.addEventListener("click", () => {
-    const sample = appState.data?.playerInput?.sections?.ic || "";
+    const sample = _oc(appState.data, (_v253) => _oc(_v253.playerInput, (_v254) => _oc(_v254.sections, (_v255) => _v255.ic))) || "";
     if (!sample) return;
     el.icInput.value = sample;
     autoResizeTextarea();
@@ -2038,7 +2038,7 @@ function startSyncBoot(attempt = 1) {
         return;
       }
       window.__gtBootDone = true;
-      const msg = err?.name === "AbortError" ? "请求超时（热点/局域网连接较慢）" : (err?.message || "连接失败");
+      const msg = _oc(err, (_v256) => _v256.name) === "AbortError" ? "请求超时（热点/局域网连接较慢）" : (_oc(err, (_v257) => _v257.message) || "连接失败");
       el.storyContainer.innerHTML = `
         <div class="error-banner">
           <div>连接本地服务失败：${escapeHtml(msg)}</div>
@@ -2048,8 +2048,8 @@ function startSyncBoot(attempt = 1) {
           </div>
         </div>
       `;
-      document.getElementById("bootRetryBtn")?.addEventListener("click", () => startSyncBoot(1));
-      document.getElementById("bootReloadBtn")?.addEventListener("click", () => location.replace(`/?t=${Date.now()}`));
+      _oc(document.getElementById("bootRetryBtn"), (_v258) => _v258.addEventListener("click", () => startSyncBoot(1)));
+      _oc(document.getElementById("bootReloadBtn"), (_v259) => _v259.addEventListener("click", () => location.replace(`/?t=${Date.now()}`)));
     });
 }
 startSyncBoot(1);

@@ -122,9 +122,19 @@ export function detectDefaultLang() {
   return "zh-CN";
 }
 
+export function _oc(v, fn) {
+  return v == null ? undefined : fn(v);
+}
+
+export function _nn(v, fallbackFn) {
+  return v != null ? v : fallbackFn();
+}
+
 export function t(key, lang = detectDefaultLang()) {
   const table = DICT[lang] || DICT["zh-CN"];
-  return table[key] ?? DICT["zh-CN"][key] ?? key;
+  if (table[key] !== undefined && table[key] !== null) return table[key];
+  const fallback = DICT["zh-CN"][key];
+  return fallback !== undefined && fallback !== null ? fallback : key;
 }
 
 export function applyStaticI18n(lang) {

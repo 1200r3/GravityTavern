@@ -2,9 +2,12 @@
 
 # 🌌 GravityTavern (`AgyTavern` / 引力酒馆)
 
-> **Zero-Dependency Antigravity (`agy`) Local Desktop & Mobile LAN Markdown Tavern — Pure Creative Sovereignty, Clean Shell, SillyTavern Compatible & True-Random TRPG.**
+> **No Reverse Proxy · Play Directly with Your Official Antigravity (`agy`) Subscription · Zero Ban Risk**  
+> Zero-Dependency Local Desktop, Phone & Tablet LAN Markdown Tavern — Pure Creative Sovereignty, Clean Shell, SillyTavern Compatible & True-Random TRPG.
 
-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg) ![Node.js >= 18](https://img.shields.io/badge/Node.js-%E2%89%A518-brightgreen.svg) ![Dependencies: Zero](https://img.shields.io/badge/Dependencies-0%20npm%20packages-orange.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg) ![Node.js >= 18](https://img.shields.io/badge/Node.js-%E2%89%A518-brightgreen.svg) ![Dependencies: Zero](https://img.shields.io/badge/Dependencies-0%20npm%20packages-orange.svg) ![No Proxy · Official CLI](https://img.shields.io/badge/No%20Reverse%20Proxy-Zero%20Ban%20Risk-success.svg)
+
+**[Highlights]** **No reverse proxy (`no-proxy`), no third-party OAuth scraping, no API key leak, zero ban risk** — connects straight to your authenticated official `agy` CLI subscription (`Gemini 4` & `Claude 5.5`), ready for PC desktop, iPhone/Android phone, and iPad/Android tablet play over LAN/hotspot.
 
 ---
 
@@ -36,8 +39,8 @@
 
 ## ✨ Why GravityTavern?
 
-- **🪪 Native Antigravity Quota & Full Model Matrix**: Connects directly to your local `agy CLI` session without external API keys or proxy middlemen. One-call Tavern mode minimizes quota usage; includes all 20 model+tier options (Gemini 4 Carbon / Neon / Hydrogen / Orchestrator + Claude Opus / Sonnet 5.5) with zero conflicting `--effort` crashes.
-- **📱 Hotspot / LAN QR Scan + Command-Window & Desktop Popup Auth**: High-contrast terminal QR & Web SVG QR let phones scan and jump straight into the mobile UI. First-time mobile access pops up an instant approval prompt in **both** the Desktop window and CLI terminal (`y` = permanent device trust across mobile browsers, `o` = once, `n` = deny) — zero manual pairing codes.
+- **🛡️ No Reverse Proxy · Direct Official `agy` Subscription · Zero Ban Risk**: Connects straight to your local authenticated `agy CLI` subscription — **no grey reverse-proxy servers, no unofficial token extraction, zero ban risk**, and **no extra API relay fees**. One-call Tavern mode minimizes quota usage; includes all 20 model+tier options (Gemini 4 Carbon / Neon / Hydrogen / Orchestrator + Claude Opus / Sonnet 5.5) with zero conflicting `--effort` crashes.
+- **📱 Phone & Tablet LAN / Hotspot QR Scan + Legacy Engine Ready**: High-contrast terminal QR & Web SVG QR let phones and tablets (including older iPadOS / Android WebViews via ES2018-safe frontend + gzip compression) scan and jump straight into adaptive desktop/tablet/mobile UI. First-time access pops up instant approval in **both** the Desktop window and CLI terminal (`y` = permanent device trust across mobile browsers, `o` = once, `n` = deny).
 - **🛡️ Pure Markdown Creative Sovereignty (Coexists with SillyTavern & Obsidian)**: Every campaign, character, lorebook, and archive lives in plain local `.md` files on your own drive (`sessions/`, `characters/`, `world/`), keeping your story data safely preserved offline and immune to platform wipes or lock-in.
 - **🧹 Pure Clean Shell (Zero Pre-baked Lore or Licensed Modules)**: Ships with zero copyrighted scenarios, zero sample scripts, and zero author data — import your own SillyTavern V1/V2/V3 PNG (`ccv3`/`chara`) & JSON cards, lorebooks, and presets cleanly (`imports/` archives originals untouched).
 - **🌿 Timeline Branching (Fork Any Turn) & Slider Turn Jumper**: Scroll or scrub the slider / type any turn number (`📍 Jump`) to jump straight to that turn (even inside archived chapters), fork a parallel branch campaign from any turn (`🌿`), or perform lossless rollback/rewrite (`↺` / `🔄`).
@@ -71,6 +74,8 @@
 └── .agents/skills/tavern-manager/    # Skill for Antigravity workspace agents
 ```
 
-## 📄 License
+## 📄 License & Keywords
 
 [MIT License](./LICENSE) — 100% original zero-dependency code. Stars ⭐ & PRs welcome!
+
+<sub>Keywords: Antigravity Tavern · agy CLI Roleplay · No Reverse Proxy · Zero Ban Risk · Official Subscription Tavern · SillyTavern Alternative · Local-First Markdown · Mobile & Tablet LAN QR · CoC 7e · D&D 5e · Zero Dependency</sub>

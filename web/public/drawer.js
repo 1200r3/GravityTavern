@@ -1,9 +1,11 @@
+import { _oc, _nn } from "/i18n.js?v=4.2";
+
 /**
  * Management Drawer UI: Sessions (RP Campaigns + Direct Chats), Characters, Worldbooks, State, System.
  */
 
 export function escapeHtml(str) {
-  return String(str ?? "")
+  return String(_nn(str, () => ""))
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -140,25 +142,25 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
   function getActiveCampaign(data) {
     const camps = data.campaigns || [];
-    return camps.find((c) => c.id === data.server?.activeCampaignId) || camps[0] || null;
+    return camps.find((c) => c.id === _oc(data.server, (_v292) => _v292.activeCampaignId)) || camps[0] || null;
   }
 
   function getActivePc(data) {
-    const pcs = data.characters?.pcs || [];
-    const activeKey = data.server?.activePcKey;
+    const pcs = _oc(data.characters, (_v293) => _v293.pcs) || [];
+    const activeKey = _oc(data.server, (_v294) => _v294.activePcKey);
     if (activeKey) {
       const found = pcs.find((c) => c.key === activeKey);
       if (found) return found;
     }
-    const sys = data.server?.rulesystem || "narrative";
-    return pcs.find((c) => (c.frontmatter?.system || "narrative") === sys) || pcs[0] || null;
+    const sys = _oc(data.server, (_v295) => _v295.rulesystem) || "narrative";
+    return pcs.find((c) => (_oc(c.frontmatter, (_v296) => _v296.system) || "narrative") === sys) || pcs[0] || null;
   }
 
   function renderSessionsTab(data) {
     const camps = data.campaigns || [];
     const chats = data.chats || [];
-    const pcs = data.characters?.pcs || [];
-    const npcs = data.characters?.npcs || [];
+    const pcs = _oc(data.characters, (_v297) => _v297.pcs) || [];
+    const npcs = _oc(data.characters, (_v298) => _v298.npcs) || [];
     const allChars = [...pcs, ...npcs];
     const worldList = data.world || [];
     const modules = data.modules || [];
@@ -175,8 +177,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             <label>规则体系</label>
             <select id="newRpRuleSystem">
               <option value="narrative" ${(!selectedMod || selectedMod.system === "narrative") && !uiState.preselectedModuleId ? "selected" : ""}>自由叙事（默认酒馆文字流）</option>
-              <option value="coc7" ${selectedMod?.system === "coc7" ? "selected" : ""}>克苏鲁的呼唤 第7版 (CoC 7e · 1d100 + SAN)</option>
-              <option value="dnd5e" ${selectedMod?.system === "dnd5e" ? "selected" : ""}>龙与地下城 第5版 (D&D 5e · d20 + 休整)</option>
+              <option value="coc7" ${_oc(selectedMod, (_v260) => _v260.system) === "coc7" ? "selected" : ""}>克苏鲁的呼唤 第7版 (CoC 7e · 1d100 + SAN)</option>
+              <option value="dnd5e" ${_oc(selectedMod, (_v261) => _v261.system) === "dnd5e" ? "selected" : ""}>龙与地下城 第5版 (D&D 5e · d20 + 休整)</option>
             </select>
           </div>
           ${modules.length > 0 ? `
@@ -188,14 +190,14 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
               </select>
             </div>
           ` : ""}
-          <div class="form-field"><label>新档名称（留空会自动按模组/世界书命名）</label><input id="newRpTitle" value="${escapeHtml(selectedMod?.title || "")}" placeholder="例如：阿诺兹堡调查 / 晨露村救援" /></div>
+          <div class="form-field"><label>新档名称（留空会自动按模组/世界书命名）</label><input id="newRpTitle" value="${escapeHtml(_oc(selectedMod, (_v262) => _v262.title) || "")}" placeholder="例如：阿诺兹堡调查 / 晨露村救援" /></div>
           <div class="form-field">
             <label>选择出场角色（勾选角色；若选中 CoC/D&D 且下面勾选自动建卡，无对应主角时将自动掷骰生成）</label>
             <div class="check-grid" id="newRpCharChecks">
               ${allChars.map((c) => {
-                const sysTag = c.frontmatter?.system ? `·${c.frontmatter.system}` : "";
-                const checked = selectedMod ? (c.roleType === "pc" && c.frontmatter?.system === selectedMod.system) : true;
-                return `<label class="check-pill"><input type="checkbox" value="${escapeHtml(c.key)}" ${checked ? "checked" : ""} />${escapeHtml(c.frontmatter?.name || c.id)} (${c.roleType.toUpperCase()}${sysTag})</label>`;
+                const sysTag = _oc(c.frontmatter, (_v264) => _v264.system) ? `·${c.frontmatter.system}` : "";
+                const checked = selectedMod ? (c.roleType === "pc" && _oc(c.frontmatter, (_v265) => _v265.system) === selectedMod.system) : true;
+                return `<label class="check-pill"><input type="checkbox" value="${escapeHtml(c.key)}" ${checked ? "checked" : ""} />${escapeHtml(_oc(c.frontmatter, (_v263) => _v263.name) || c.id)} (${c.roleType.toUpperCase()}${sysTag})</label>`;
               }).join("")}
             </div>
           </div>
@@ -209,7 +211,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
               }).join("")}
             </div>
           </div>
-          <div class="form-field"><label>开场背景/第一幕指令（可选，留空自动使用模组导语）</label><textarea id="newRpOpening" placeholder="可留空，或自定义你的导入指令…">${escapeHtml(selectedMod?.openingPrompt || "")}</textarea></div>
+          <div class="form-field"><label>开场背景/第一幕指令（可选，留空自动使用模组导语）</label><textarea id="newRpOpening" placeholder="可留空，或自定义你的导入指令…">${escapeHtml(_oc(selectedMod, (_v266) => _v266.openingPrompt) || "")}</textarea></div>
           <label class="check-pill" style="margin-bottom:6px;width:100%;justify-content:flex-start;">
             <input type="checkbox" id="newRpAutoPc" checked /> 🎲 若未选对应规则主角卡，自动掷骰生成 1 名角色并绑定
           </label>
@@ -256,7 +258,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     const campsHtml = camps.map((c) => {
       const isActive = appState.activeChannel === c.id;
-      const isCurrentCamp = data.server?.activeCampaignId === c.id;
+      const isCurrentCamp = _oc(data.server, (_v299) => _v299.activeCampaignId) === c.id;
       const charCount = Array.isArray(c.selectedCharacters) && c.selectedCharacters.length > 0 ? c.selectedCharacters.length : "全部";
       const worldCount = Array.isArray(c.selectedWorldbooks) && c.selectedWorldbooks.length > 0 ? c.selectedWorldbooks.length : "默认";
       const sysBadge = c.rulesystem === "coc7" ? '<span class="module-tag coc7">CoC 7e</span>' : c.rulesystem === "dnd5e" ? '<span class="module-tag dnd5e">D&D 5e</span>' : "";
@@ -283,7 +285,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           <div class="info-head">
             <h3>${escapeHtml(c.title)} ${isActive ? '<small style="color:var(--success)">(当前)</small>' : ""}</h3>
           </div>
-          <div class="info-sub">消息数：${c.messages?.length || 0}</div>
+          <div class="info-sub">消息数：${_oc(c.messages, (_v267) => _v267.length) || 0}</div>
           <div class="card-actions">
             <button class="btn-xs accent" data-switch-sess="${escapeHtml(c.id)}">${isActive ? "已在当前" : "进入对话"}</button>
             <button class="btn-xs" data-rename-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">重命名</button>
@@ -306,24 +308,24 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ${chatsHtml}
     `;
 
-    document.getElementById("openNewRpBtn")?.addEventListener("click", () => {
+    _oc(document.getElementById("openNewRpBtn"), (_v300) => _v300.addEventListener("click", () => {
       uiState.preselectedModuleId = null;
       uiState.creatingSessionType = uiState.creatingSessionType === "rp" ? null : "rp";
       render("sessions");
-    });
-    document.getElementById("openNewChatBtn")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("openNewChatBtn"), (_v301) => _v301.addEventListener("click", () => {
       uiState.creatingSessionType = uiState.creatingSessionType === "chat" ? null : "chat";
       render("sessions");
-    });
-    document.getElementById("cancelCreateSess")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("cancelCreateSess"), (_v302) => _v302.addEventListener("click", () => {
       uiState.creatingSessionType = null;
       uiState.preselectedModuleId = null;
       render("sessions");
-    });
-    document.getElementById("newRpModuleSelect")?.addEventListener("change", (ev) => {
+    }));
+    _oc(document.getElementById("newRpModuleSelect"), (_v303) => _v303.addEventListener("change", (ev) => {
       uiState.preselectedModuleId = ev.target.value || null;
       render("sessions");
-    });
+    }));
 
     sheetBody.querySelectorAll("[data-toggle-expand]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -356,7 +358,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           uiState.creatingSessionType = null;
           uiState.preselectedModuleId = null;
           onStateUpdate(json, json.session.id, true);
-          document.getElementById("sheetBackdrop")?.classList.add("hidden");
+          _oc(document.getElementById("sheetBackdrop"), (_v304) => _v304.classList.add("hidden"));
           showToast(json.message || "已开团，AI 正在铺写开场！");
         } catch (err) {
           showToast(err.message);
@@ -364,14 +366,14 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       });
     });
 
-    document.getElementById("submitCreateRp")?.addEventListener("click", async () => {
+    _oc(document.getElementById("submitCreateRp"), (_v305) => _v305.addEventListener("click", async () => {
       try {
-        const title = document.getElementById("newRpTitle")?.value.trim();
-        const rulesystem = document.getElementById("newRpRuleSystem")?.value || "narrative";
-        const moduleId = document.getElementById("newRpModuleSelect")?.value || null;
-        const openingPrompt = document.getElementById("newRpOpening")?.value.trim();
-        const autoCreatePc = Boolean(document.getElementById("newRpAutoPc")?.checked);
-        const autoGenerateOpening = Boolean(document.getElementById("newRpAutoGen")?.checked);
+        const title = _oc(document.getElementById("newRpTitle"), (_v306) => _v306.value.trim());
+        const rulesystem = _oc(document.getElementById("newRpRuleSystem"), (_v307) => _v307.value) || "narrative";
+        const moduleId = _oc(document.getElementById("newRpModuleSelect"), (_v308) => _v308.value) || null;
+        const openingPrompt = _oc(document.getElementById("newRpOpening"), (_v309) => _v309.value.trim());
+        const autoCreatePc = Boolean(_oc(document.getElementById("newRpAutoPc"), (_v310) => _v310.checked));
+        const autoGenerateOpening = Boolean(_oc(document.getElementById("newRpAutoGen"), (_v311) => _v311.checked));
         const selectedCharacters = [...document.querySelectorAll("#newRpCharChecks input:checked")].map((i) => i.value);
         const selectedWorldbooks = [...document.querySelectorAll("#newRpWorldChecks input:checked")].map((i) => i.value);
         const json = await apiPost("/api/sessions/create", {
@@ -390,20 +392,20 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         uiState.preselectedModuleId = null;
         onStateUpdate(json, json.session.id, true);
         if (autoGenerateOpening) {
-          document.getElementById("sheetBackdrop")?.classList.add("hidden");
+          _oc(document.getElementById("sheetBackdrop"), (_v312) => _v312.classList.add("hidden"));
         }
         showToast(json.message);
       } catch (err) {
         showToast(err.message);
       }
-    });
-    document.getElementById("submitCreateChat")?.addEventListener("click", async () => {
-      const title = document.getElementById("newChatTitle")?.value.trim();
+    }));
+    _oc(document.getElementById("submitCreateChat"), (_v313) => _v313.addEventListener("click", async () => {
+      const title = _oc(document.getElementById("newChatTitle"), (_v314) => _v314.value.trim());
       const json = await apiPost("/api/sessions/create", { type: "chat", title });
       uiState.creatingSessionType = null;
       onStateUpdate(json, json.session.id, true);
       showToast(json.message);
-    });
+    }));
 
     sheetBody.querySelectorAll("[data-switch-sess]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -424,7 +426,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (forkTitle === null) return;
         try {
           const json = await apiPost("/api/sessions/fork", { sourceCampaignId: id, targetTurn, title: forkTitle.trim() });
-          onStateUpdate(json, json.session?.id || null, true);
+          onStateUpdate(json, _oc(json.session, (_v315) => _v315.id) || null, true);
           showToast(json.message);
         } catch (err) { showToast(err.message); }
       });
@@ -445,18 +447,18 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       btn.addEventListener("click", async () => {
         const id = btn.dataset.deleteSess;
         const json = await apiPost("/api/sessions/delete", { id });
-        onStateUpdate(json, json.server?.activeChannel, true);
+        onStateUpdate(json, _oc(json.server, (_v316) => _v316.activeChannel), true);
         showToast(json.message);
       });
     });
   }
 
   function renderCharsTab(data) {
-    const pcs = data.characters?.pcs || [];
-    const npcs = data.characters?.npcs || [];
+    const pcs = _oc(data.characters, (_v317) => _v317.pcs) || [];
+    const npcs = _oc(data.characters, (_v318) => _v318.npcs) || [];
     const allChars = [...pcs, ...npcs];
     const camp = getActiveCampaign(data);
-    const attachedSet = new Set(camp?.selectedCharacters || []);
+    const attachedSet = new Set(_oc(camp, (_v319) => _v319.selectedCharacters) || []);
     const cocOccs = data.cocOccupations || [];
     const dndClasses = data.dndClasses || [];
 
@@ -465,17 +467,17 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           const g = uiState.trpgGen;
           const isDnd = g.system === "dnd5e";
           const preview = g.preview;
-          const previewSummary = preview?.character
+          const previewSummary = _oc(preview, (_v320) => _v320.character)
             ? (isDnd
                 ? `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
                     <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.race)} ${escapeHtml(preview.character.class_name || preview.character.className || "")} Lv.1）<br/>
-                    HP ${preview.character.hp}/${preview.character.max_hp} · AC ${preview.character.ac} · 先攻 ${(preview.character.initiative_mod ?? 0) >= 0 ? "+" : ""}${preview.character.initiative_mod ?? 0}<br/>
-                    力量 ${preview.character.stats?.STR ?? 10} 敏捷 ${preview.character.stats?.DEX ?? 10} 体质 ${preview.character.stats?.CON ?? 10} 智力 ${preview.character.stats?.INT ?? 10} 感知 ${preview.character.stats?.WIS ?? 10} 魅力 ${preview.character.stats?.CHA ?? 10}
+                    HP ${preview.character.hp}/${preview.character.max_hp} · AC ${preview.character.ac} · 先攻 ${(_nn(preview.character.initiative_mod, () => 0)) >= 0 ? "+" : ""}${_nn(preview.character.initiative_mod, () => 0)}<br/>
+                    力量 ${_nn(_oc(preview.character.stats, (_v268) => _v268.STR), () => 10)} 敏捷 ${_nn(_oc(preview.character.stats, (_v269) => _v269.DEX), () => 10)} 体质 ${_nn(_oc(preview.character.stats, (_v270) => _v270.CON), () => 10)} 智力 ${_nn(_oc(preview.character.stats, (_v271) => _v271.INT), () => 10)} 感知 ${_nn(_oc(preview.character.stats, (_v272) => _v272.WIS), () => 10)} 魅力 ${_nn(_oc(preview.character.stats, (_v273) => _v273.CHA), () => 10)}
                   </div>`
                 : `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
                     <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.occupation)} · ${preview.character.age}岁）<br/>
                     HP ${preview.character.hp}/${preview.character.max_hp} · SAN ${preview.character.san}/99 · MP ${preview.character.mp} · 幸运 ${preview.character.luck}<br/>
-                    力量 ${preview.character.stats?.STR ?? 50} 体质 ${preview.character.stats?.CON ?? 50} 敏捷 ${preview.character.stats?.DEX ?? 50} 意志 ${preview.character.stats?.POW ?? 50} 智力 ${preview.character.stats?.INT ?? 50} 教育 ${preview.character.stats?.EDU ?? 50}
+                    力量 ${_nn(_oc(preview.character.stats, (_v274) => _v274.STR), () => 50)} 体质 ${_nn(_oc(preview.character.stats, (_v275) => _v275.CON), () => 50)} 敏捷 ${_nn(_oc(preview.character.stats, (_v276) => _v276.DEX), () => 50)} 意志 ${_nn(_oc(preview.character.stats, (_v277) => _v277.POW), () => 50)} 智力 ${_nn(_oc(preview.character.stats, (_v278) => _v278.INT), () => 50)} 教育 ${_nn(_oc(preview.character.stats, (_v279) => _v279.EDU), () => 50)}
                   </div>`)
             : "";
           return `
@@ -506,7 +508,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
                       ${cocOccs.map((o) => `<option value="${escapeHtml(o.key)}" ${g.occupationKey === o.key ? "selected" : ""}>${escapeHtml(o.name || o.label)}</option>`).join("")}
                     </select>
                   </div>
-                  <div class="form-field"><label>年龄</label><input id="trpgCocAge" type="number" min="15" max="80" value="${escapeHtml(g.age ?? 26)}" /></div>
+                  <div class="form-field"><label>年龄</label><input id="trpgCocAge" type="number" min="15" max="80" value="${escapeHtml(_nn(g.age, () => 26))}" /></div>
                 `}
               <div class="toolbar-row" style="margin-bottom:6px;">
                 <button class="btn-sm" id="trpgRollPreviewBtn" type="button">🎲 掷骰试抽属性</button>
@@ -556,17 +558,17 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const cardsHtml = allChars.map((c) => {
       const fm = c.frontmatter || {};
       const isAttached = attachedSet.size === 0 || attachedSet.has(c.key);
-      const isActivePc = c.roleType === "pc" && data.server?.activePcKey === c.key;
+      const isActivePc = c.roleType === "pc" && _oc(data.server, (_v321) => _v321.activePcKey) === c.key;
       const expanded = uiState.expandedIds.has(`char:${c.key}`);
       let subText;
       if (c.roleType === "pc" && fm.system === "coc7") {
-        subText = `CoC 7e 主角 · ${fm.occupation || ""} · HP ${fm.hp ?? "--"}/${fm.max_hp ?? "--"} · SAN ${fm.san ?? "--"} · 幸运 ${fm.luck ?? "--"}`;
+        subText = `CoC 7e 主角 · ${fm.occupation || ""} · HP ${_nn(fm.hp, () => "--")}/${_nn(fm.max_hp, () => "--")} · SAN ${_nn(fm.san, () => "--")} · 幸运 ${_nn(fm.luck, () => "--")}`;
       } else if (c.roleType === "pc" && fm.system === "dnd5e") {
-        subText = `D&D 5e 主角 · ${fm.class_name || fm.class || fm.occupation || ""} Lv.${fm.level ?? 1} · HP ${fm.hp ?? "--"}/${fm.max_hp ?? "--"} · AC ${fm.ac ?? "--"}`;
+        subText = `D&D 5e 主角 · ${fm.class_name || fm.class || fm.occupation || ""} Lv.${_nn(fm.level, () => 1)} · HP ${_nn(fm.hp, () => "--")}/${_nn(fm.max_hp, () => "--")} · AC ${_nn(fm.ac, () => "--")}`;
       } else {
         subText = c.roleType === "pc"
-          ? `主角 · ${fm.occupation || ""} · 精力 ${fm.energy ?? "--"}/${fm.max_energy ?? 100}`
-          : `NPC · ${fm.occupation || ""} · 好感 ${fm.affinity ?? 0}`;
+          ? `主角 · ${fm.occupation || ""} · 精力 ${_nn(fm.energy, () => "--")}/${_nn(fm.max_energy, () => 100)}`
+          : `NPC · ${fm.occupation || ""} · 好感 ${_nn(fm.affinity, () => 0)}`;
       }
 
       return `
@@ -635,21 +637,21 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ${cardsHtml || '<div class="info-block">暂无人物卡</div>'}
     `;
 
-    document.getElementById("toggleImportBtn")?.addEventListener("click", () => {
+    _oc(document.getElementById("toggleImportBtn"), (_v322) => _v322.addEventListener("click", () => {
       uiState.importOpen = !uiState.importOpen;
       render("chars");
-    });
-    document.getElementById("closeImportBox")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("closeImportBox"), (_v323) => _v323.addEventListener("click", () => {
       uiState.importOpen = false;
       uiState.lastImportReport = null;
       render("chars");
-    });
-    document.getElementById("agentImportGuideBtn")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("agentImportGuideBtn"), (_v324) => _v324.addEventListener("click", () => {
       switchToBuilder("我手里有一张酒馆角色卡或世界书（PNG/JSON），请教我如何放进 imports/ 或帮你直接解析导入并润色中文触发词。");
-    });
-    document.getElementById("submitStImportBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("submitStImportBtn"), (_v325) => _v325.addEventListener("click", async () => {
       const inp = document.getElementById("stImportFile");
-      const file = inp?.files?.[0];
+      const file = _oc(inp, (_v326) => _oc(_v326.files, (_v327) => _v327[0]));
       if (!file) return showToast("请先选择 .png 或 .json 文件");
       try {
         showToast("正在零依赖解包导入…");
@@ -670,43 +672,43 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       } catch (err) {
         showToast(err.message);
       }
-    });
+    }));
 
-    document.getElementById("trpgGenBtn")?.addEventListener("click", () => {
-      const curSys = data.server?.rulesystem === "dnd5e" ? "dnd5e" : "coc7";
+    _oc(document.getElementById("trpgGenBtn"), (_v328) => _v328.addEventListener("click", () => {
+      const curSys = _oc(data.server, (_v329) => _v329.rulesystem) === "dnd5e" ? "dnd5e" : "coc7";
       uiState.trpgGen = uiState.trpgGen ? null : { system: curSys, occupationKey: "detective", classKey: "rogue", age: 26, race: "人类", name: "", preview: null };
       render("chars");
-    });
-    document.getElementById("cancelTrpgGen")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("cancelTrpgGen"), (_v330) => _v330.addEventListener("click", () => {
       uiState.trpgGen = null;
       render("chars");
-    });
-    document.getElementById("trpgSysCoc")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("trpgSysCoc"), (_v331) => _v331.addEventListener("click", () => {
       if (uiState.trpgGen) {
         uiState.trpgGen.system = "coc7";
         uiState.trpgGen.preview = null;
         render("chars");
       }
-    });
-    document.getElementById("trpgSysDnd")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("trpgSysDnd"), (_v332) => _v332.addEventListener("click", () => {
       if (uiState.trpgGen) {
         uiState.trpgGen.system = "dnd5e";
         uiState.trpgGen.preview = null;
         render("chars");
       }
-    });
+    }));
     const collectTrpgForm = (save) => ({
-      system: uiState.trpgGen?.system || "coc7",
-      name: document.getElementById("trpgCharName")?.value.trim(),
-      occupationKey: document.getElementById("trpgCocOcc")?.value || "detective",
-      age: Number(document.getElementById("trpgCocAge")?.value || 26),
-      classKey: document.getElementById("trpgDndClass")?.value || "rogue",
-      race: document.getElementById("trpgDndRace")?.value.trim() || "人类",
+      system: _oc(uiState.trpgGen, (_v333) => _v333.system) || "coc7",
+      name: _oc(document.getElementById("trpgCharName"), (_v334) => _v334.value.trim()),
+      occupationKey: _oc(document.getElementById("trpgCocOcc"), (_v335) => _v335.value) || "detective",
+      age: Number(_oc(document.getElementById("trpgCocAge"), (_v336) => _v336.value) || 26),
+      classKey: _oc(document.getElementById("trpgDndClass"), (_v337) => _v337.value) || "rogue",
+      race: _oc(document.getElementById("trpgDndRace"), (_v338) => _v338.value.trim()) || "人类",
       useStandardArray: true,
       save,
       bindToActiveCampaign: true,
     });
-    document.getElementById("trpgRollPreviewBtn")?.addEventListener("click", async () => {
+    _oc(document.getElementById("trpgRollPreviewBtn"), (_v339) => _v339.addEventListener("click", async () => {
       try {
         const payload = collectTrpgForm(false);
         uiState.trpgGen = { ...uiState.trpgGen, ...payload };
@@ -716,11 +718,11 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       } catch (err) {
         showToast(err.message);
       }
-    });
-    document.getElementById("trpgSaveCharBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("trpgSaveCharBtn"), (_v340) => _v340.addEventListener("click", async () => {
       try {
         const payload = collectTrpgForm(true);
-        if (uiState.trpgGen?.preview?.character) {
+        if (_oc(uiState.trpgGen, (_v341) => _oc(_v341.preview, (_v342) => _v342.character))) {
           payload.characterOverride = uiState.trpgGen.preview.character;
           payload.markdownOverride = uiState.trpgGen.preview.markdown;
         }
@@ -731,7 +733,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       } catch (err) {
         showToast(err.message);
       }
-    });
+    }));
 
     sheetBody.querySelectorAll("[data-set-active-pc]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -749,43 +751,43 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       });
     });
 
-    document.getElementById("newCharFormBtn")?.addEventListener("click", () => {
+    _oc(document.getElementById("newCharFormBtn"), (_v343) => _v343.addEventListener("click", () => {
       uiState.editingChar = { isNew: true, roleType: "npc", id: "", name: "" };
       render("chars");
-    });
-    document.getElementById("aiCharBtn")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("aiCharBtn"), (_v344) => _v344.addEventListener("click", () => {
       switchToBuilder("我想新建一个人物卡（主角或 NPC）：\n名字：\n身份与外貌：\n性格与口癖：\n核心秘密：");
-    });
-    document.getElementById("cancelCharEdit")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("cancelCharEdit"), (_v345) => _v345.addEventListener("click", () => {
       uiState.editingChar = null;
       render("chars");
-    });
-    document.getElementById("submitCharSave")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("submitCharSave"), (_v346) => _v346.addEventListener("click", async () => {
       const e = uiState.editingChar;
       const payload = e.rawOverride !== undefined
         ? {
             id: e.id,
             roleType: e.roleType,
-            rawOverride: document.getElementById("charRawOverride")?.value || "",
+            rawOverride: _oc(document.getElementById("charRawOverride"), (_v347) => _v347.value) || "",
             attachToActive: e.isNew,
           }
         : {
-            id: document.getElementById("charId")?.value.trim() || e.id,
-            roleType: document.getElementById("charRoleType")?.value || e.roleType,
-            name: document.getElementById("charName")?.value.trim(),
-            occupation: document.getElementById("charOccupation")?.value.trim(),
-            location: document.getElementById("charLocation")?.value.trim(),
-            appearance: document.getElementById("charAppearance")?.value.trim(),
-            personality: document.getElementById("charPersonality")?.value.trim(),
-            speech: document.getElementById("charSpeech")?.value.trim(),
-            secrets: document.getElementById("charSecrets")?.value.trim(),
+            id: _oc(document.getElementById("charId"), (_v348) => _v348.value.trim()) || e.id,
+            roleType: _oc(document.getElementById("charRoleType"), (_v349) => _v349.value) || e.roleType,
+            name: _oc(document.getElementById("charName"), (_v350) => _v350.value.trim()),
+            occupation: _oc(document.getElementById("charOccupation"), (_v351) => _v351.value.trim()),
+            location: _oc(document.getElementById("charLocation"), (_v352) => _v352.value.trim()),
+            appearance: _oc(document.getElementById("charAppearance"), (_v353) => _v353.value.trim()),
+            personality: _oc(document.getElementById("charPersonality"), (_v354) => _v354.value.trim()),
+            speech: _oc(document.getElementById("charSpeech"), (_v355) => _v355.value.trim()),
+            secrets: _oc(document.getElementById("charSecrets"), (_v356) => _v356.value.trim()),
             attachToActive: true,
           };
       const json = await apiPost("/api/characters/save", payload);
       uiState.editingChar = null;
       onStateUpdate(json, null, false);
       showToast(json.message);
-    });
+    }));
 
     sheetBody.querySelectorAll("[data-toggle-expand]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -835,7 +837,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           isNew: false,
           roleType: target.roleType,
           id: target.id,
-          name: target.frontmatter?.name || target.id,
+          name: _oc(target.frontmatter, (_v357) => _v357.name) || target.id,
           rawOverride: target.raw,
         };
         render("chars");
@@ -882,7 +884,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     const cardsHtml = worldList.map((w) => {
       const expanded = uiState.expandedIds.has(`world:${w.id}`);
-      const modeTag = w.triggerMode === "keyword" && w.keywords?.length
+      const modeTag = w.triggerMode === "keyword" && _oc(w.keywords, (_v358) => _v358.length)
         ? `关键词：${w.keywords.join("、")}`
         : "常驻全局";
       return `
@@ -911,31 +913,31 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ${cardsHtml || '<div class="info-block">暂无世界书文件</div>'}
     `;
 
-    document.getElementById("newWorldFormBtn")?.addEventListener("click", () => {
+    _oc(document.getElementById("newWorldFormBtn"), (_v359) => _v359.addEventListener("click", () => {
       uiState.editingWorld = { isNew: true, id: "", title: "", enabled: true, triggerMode: "constant", keywords: [], body: "" };
       render("world");
-    });
-    document.getElementById("aiWorldBtn")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("aiWorldBtn"), (_v360) => _v360.addEventListener("click", () => {
       switchToBuilder("我想新建或补充一条世界书设定（写进 world/ 目录）：\n标题：\n触发方式（常驻/关键词）：\n设定内容：");
-    });
-    document.getElementById("cancelWorldEdit")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("cancelWorldEdit"), (_v361) => _v361.addEventListener("click", () => {
       uiState.editingWorld = null;
       render("world");
-    });
-    document.getElementById("submitWorldSave")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("submitWorldSave"), (_v362) => _v362.addEventListener("click", async () => {
       const w = uiState.editingWorld;
       const json = await apiPost("/api/world/save", {
-        id: document.getElementById("worldId")?.value.trim() || w.id,
-        title: document.getElementById("worldTitle")?.value.trim(),
+        id: _oc(document.getElementById("worldId"), (_v363) => _v363.value.trim()) || w.id,
+        title: _oc(document.getElementById("worldTitle"), (_v364) => _v364.value.trim()),
         enabled: w.enabled !== false,
-        triggerMode: document.getElementById("worldTriggerMode")?.value || "constant",
-        keywords: document.getElementById("worldKeywords")?.value || "",
-        body: document.getElementById("worldBody")?.value || "",
+        triggerMode: _oc(document.getElementById("worldTriggerMode"), (_v365) => _v365.value) || "constant",
+        keywords: _oc(document.getElementById("worldKeywords"), (_v366) => _v366.value) || "",
+        body: _oc(document.getElementById("worldBody"), (_v367) => _v367.value) || "",
       });
       uiState.editingWorld = null;
       onStateUpdate(json, null, false);
       showToast(json.message);
-    });
+    }));
 
     sheetBody.querySelectorAll("[data-toggle-expand]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -983,11 +985,11 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
   }
 
   function renderStateTab(data) {
-    const fm = data.currentState?.frontmatter || {};
+    const fm = _oc(data.currentState, (_v368) => _v368.frontmatter) || {};
     const pcObj = getActivePc(data);
-    const pc = pcObj?.frontmatter || {};
+    const pc = _oc(pcObj, (_v369) => _v369.frontmatter) || {};
     const quests = Array.isArray(fm.quests) ? fm.quests : [];
-    const sys = pc.system || data.server?.rulesystem || "narrative";
+    const sys = pc.system || _oc(data.server, (_v370) => _v370.rulesystem) || "narrative";
 
     let trpgPanelHtml = "";
     if (pcObj && sys === "coc7") {
@@ -996,14 +998,14 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           <h3>🐙 调查员状态 · ${escapeHtml(pc.name || pcObj.id)}</h3>
           <div class="stat-grid-trpg">
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>生命值 HP</span><span class="stat-card-val">${pc.hp ?? 10} / ${pc.max_hp ?? 10}</span></div>
+              <div class="stat-card-head"><span>生命值 HP</span><span class="stat-card-val">${_nn(pc.hp, () => 10)} / ${_nn(pc.max_hp, () => 10)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs danger" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) - 1}">-1</button>
                 <button class="btn-xs" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) + 1}">+1</button>
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>理智值 SAN</span><span class="stat-card-val">${pc.san ?? 55} / ${pc.max_san ?? 99}</span></div>
+              <div class="stat-card-head"><span>理智值 SAN</span><span class="stat-card-val">${_nn(pc.san, () => 55)} / ${_nn(pc.max_san, () => 99)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs danger" data-adj-field="san" data-adj-val="${(Number(pc.san) || 0) - 5}">-5</button>
                 <button class="btn-xs danger" data-adj-field="san" data-adj-val="${(Number(pc.san) || 0) - 1}">-1</button>
@@ -1011,14 +1013,14 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>魔法值 MP</span><span class="stat-card-val">${pc.mp ?? 10} / ${pc.max_mp ?? 10}</span></div>
+              <div class="stat-card-head"><span>魔法值 MP</span><span class="stat-card-val">${_nn(pc.mp, () => 10)} / ${_nn(pc.max_mp, () => 10)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs" data-adj-field="mp" data-adj-val="${(Number(pc.mp) || 0) - 1}">-1</button>
                 <button class="btn-xs" data-adj-field="mp" data-adj-val="${(Number(pc.mp) || 0) + 1}">+1</button>
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>幸运 Luck</span><span class="stat-card-val">${pc.luck ?? 50}</span></div>
+              <div class="stat-card-head"><span>幸运 Luck</span><span class="stat-card-val">${_nn(pc.luck, () => 50)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs" data-adj-field="luck" data-adj-val="${(Number(pc.luck) || 0) - 5}">-5</button>
                 <button class="btn-xs" data-adj-field="luck" data-adj-val="${(Number(pc.luck) || 0) - 1}">-1</button>
@@ -1038,7 +1040,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           <h3>🐉 冒险者面板 · ${escapeHtml(pc.name || pcObj.id)}</h3>
           <div class="stat-grid-trpg">
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>生命值 HP</span><span class="stat-card-val">${pc.hp ?? 10} / ${pc.max_hp ?? 10}</span></div>
+              <div class="stat-card-head"><span>生命值 HP</span><span class="stat-card-val">${_nn(pc.hp, () => 10)} / ${_nn(pc.max_hp, () => 10)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs danger" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) - 5}">-5</button>
                 <button class="btn-xs danger" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) - 1}">-1</button>
@@ -1046,15 +1048,15 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>AC / 生命骰</span><span class="stat-card-val">AC ${pc.ac ?? 13} · ${pc.hit_dice_left ?? 1}/${pc.hit_dice_max ?? 1}</span></div>
+              <div class="stat-card-head"><span>AC / 生命骰</span><span class="stat-card-val">AC ${_nn(pc.ac, () => 13)} · ${_nn(pc.hit_dice_left, () => 1)}/${_nn(pc.hit_dice_max, () => 1)}</span></div>
               <div class="stat-adj-row">
-                <button class="btn-xs" data-adj-field="gold" data-adj-val="${(Number(pc.gold) || 0) - 1}">💰 ${pc.gold ?? 0} -1</button>
+                <button class="btn-xs" data-adj-field="gold" data-adj-val="${(Number(pc.gold) || 0) - 1}">💰 ${_nn(pc.gold, () => 0)} -1</button>
                 <button class="btn-xs" data-adj-field="gold" data-adj-val="${(Number(pc.gold) || 0) + 5}">+5 GP</button>
               </div>
             </div>
             ${Number(pc.spell_slots_lv1_max) > 0 ? `
               <div class="stat-card-trpg" style="grid-column:1 / -1;">
-                <div class="stat-card-head"><span>1 环法术位</span><span class="stat-card-val">${pc.spell_slots_lv1 ?? 0} / ${pc.spell_slots_lv1_max ?? 0}</span></div>
+                <div class="stat-card-head"><span>1 环法术位</span><span class="stat-card-val">${_nn(pc.spell_slots_lv1, () => 0)} / ${_nn(pc.spell_slots_lv1_max, () => 0)}</span></div>
                 <div class="stat-adj-row">
                   <button class="btn-xs danger" data-adj-field="spell_slots_lv1" data-adj-val="${(Number(pc.spell_slots_lv1) || 0) - 1}">消耗 -1</button>
                   <button class="btn-xs" data-adj-field="spell_slots_lv1" data-adj-val="${(Number(pc.spell_slots_lv1) || 0) + 1}">恢复 +1</button>
@@ -1084,7 +1086,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ${quests.length ? `<div class="info-block"><h3>当前任务</h3><ul>${quests.map((q) => `<li>${escapeHtml(q)}</li>`).join("")}</ul></div>` : ""}
       <div class="info-block">
         <h3>详细状态面板 (current_state.md)</h3>
-        <div class="story-card" style="padding:12px;">${renderMarkdown(data.currentState?.body || "")}</div>
+        <div class="story-card" style="padding:12px;">${renderMarkdown(_oc(data.currentState, (_v280) => _v280.body) || "")}</div>
         <button class="action-btn" id="drawerArchiveBtn" type="button" style="border-color:var(--accent);color:var(--accent);">📦 一键章节归档（防失忆 + 压缩进 summary.md）</button>
       </div>
     `;
@@ -1094,7 +1096,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           const field = btn.dataset.adjField;
           const val = Number(btn.dataset.adjVal);
           const json = await apiPost("/api/trpg/adjust", {
-            pcKey: pcObj?.key,
+            pcKey: _oc(pcObj, (_v371) => _v371.key),
             patch: { [field]: val },
           });
           onStateUpdate(json, null, false);
@@ -1103,27 +1105,27 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         }
       });
     });
-    document.getElementById("stateShortRestBtn")?.addEventListener("click", async () => {
+    _oc(document.getElementById("stateShortRestBtn"), (_v372) => _v372.addEventListener("click", async () => {
       try {
-        const json = await apiPost("/api/trpg/rest", { pcKey: pcObj?.key, restType: "short" });
+        const json = await apiPost("/api/trpg/rest", { pcKey: _oc(pcObj, (_v373) => _v373.key), restType: "short" });
         onStateUpdate(json, null, false);
         showToast(json.message);
       } catch (err) {
         showToast(err.message);
       }
-    });
-    document.getElementById("stateLongRestBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("stateLongRestBtn"), (_v374) => _v374.addEventListener("click", async () => {
       try {
-        const json = await apiPost("/api/trpg/rest", { pcKey: pcObj?.key, restType: "long" });
+        const json = await apiPost("/api/trpg/rest", { pcKey: _oc(pcObj, (_v375) => _v375.key), restType: "long" });
         onStateUpdate(json, null, false);
         showToast(json.message);
       } catch (err) {
         showToast(err.message);
       }
-    });
-    document.getElementById("drawerArchiveBtn")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("drawerArchiveBtn"), (_v376) => _v376.addEventListener("click", () => {
       if (typeof onArchive === "function") onArchive();
-    });
+    }));
   }
 
   function renderPresetsTab(data) {
@@ -1166,8 +1168,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ${cardsHtml || '<div class="info-block">暂无预设文件</div>'}
     `;
 
-    document.getElementById("uploadPresetBtn")?.addEventListener("click", async () => {
-      const file = document.getElementById("presetFileInput")?.files?.[0];
+    _oc(document.getElementById("uploadPresetBtn"), (_v377) => _v377.addEventListener("click", async () => {
+      const file = _oc(document.getElementById("presetFileInput"), (_v378) => _oc(_v378.files, (_v379) => _v379[0]));
       if (!file) return showToast("请选择预设 JSON 文件");
       try {
         const b64 = await new Promise((resolve, reject) => {
@@ -1182,7 +1184,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       } catch (err) {
         showToast(err.message);
       }
-    });
+    }));
     sheetBody.querySelectorAll("[data-toggle-preset]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
@@ -1231,7 +1233,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         <div class="info-block">
           <h3>📱 手机扫码接入（热点 / 局域网）</h3>
           <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
-            ${uiState.qrData?.svg ? `<div class="qr-svg-wrap">${uiState.qrData.svg}</div>` : ""}
+            ${_oc(uiState.qrData, (_v281) => _v281.svg) ? `<div class="qr-svg-wrap">${uiState.qrData.svg}</div>` : ""}
             <div style="flex:1;min-width:190px;">
               ${urls.length ? urls.map((u) => `<div class="url-box">${escapeHtml(u.url)}${u.isHotspot ? "  [推荐热点]" : ""}</div>`).join("") : '<div class="url-box">未检测到局域网/热点 IP</div>'}
               <div class="info-sub" style="margin:6px 0 0;">手机扫码打开后，下方会实时弹出授权卡片，点击「永久授权此设备」即可长期登录。</div>
@@ -1277,10 +1279,10 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const doctorHtml = doc
       ? `
         <div class="module-meta" style="margin-top:8px;">
-          <span class="module-tag ${doc.node?.ok ? "coc7" : ""}">${doc.node?.ok ? "✔" : "✖"} Node ${escapeHtml(doc.node?.version || "")}</span>
-          <span class="module-tag ${doc.agy?.ok ? "coc7" : ""}">${doc.agy?.ok ? "✔" : "✖"} agy CLI</span>
-          <span class="module-tag ${doc.auth?.ok ? "coc7" : ""}">${doc.auth?.ok ? "✔ 账号已登录" : "✖ 需运行 agy login"}</span>
-          <span class="module-tag ${doc.models?.ok ? "coc7" : ""}">模型数 ${doc.models?.count ?? 0}</span>
+          <span class="module-tag ${_oc(doc.node, (_v282) => _v282.ok) ? "coc7" : ""}">${_oc(doc.node, (_v283) => _v283.ok) ? "✔" : "✖"} Node ${escapeHtml(_oc(doc.node, (_v284) => _v284.version) || "")}</span>
+          <span class="module-tag ${_oc(doc.agy, (_v285) => _v285.ok) ? "coc7" : ""}">${_oc(doc.agy, (_v286) => _v286.ok) ? "✔" : "✖"} agy CLI</span>
+          <span class="module-tag ${_oc(doc.auth, (_v287) => _v287.ok) ? "coc7" : ""}">${_oc(doc.auth, (_v288) => _v288.ok) ? "✔ 账号已登录" : "✖ 需运行 agy login"}</span>
+          <span class="module-tag ${_oc(doc.models, (_v289) => _v289.ok) ? "coc7" : ""}">模型数 ${_nn(_oc(doc.models, (_v290) => _v290.count), () => 0)}</span>
         </div>
       `
       : "";
@@ -1306,7 +1308,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           <h3>⬆️ 保留数据安全更新（自动备份并跳过所有个人存档）</h3>
           <div class="info-sub">更新时会自动跳过 <code>characters/</code>、<code>world/</code>、<code>sessions/</code>、<code>state/</code> 与本机设备授权数据，并刷新桌面启动图标。</div>
           <div class="trpg-row" style="margin-top:8px;">
-            <input class="trpg-mini-input wide" id="updateRepoInput" type="text" value="${escapeHtml(uiState.updateInfo?.githubRepo || server.updateRepo || "")}" placeholder="GitHub 仓库 (例: username/gravity-tavern)" />
+            <input class="trpg-mini-input wide" id="updateRepoInput" type="text" value="${escapeHtml(_oc(uiState.updateInfo, (_v291) => _v291.githubRepo) || server.updateRepo || "")}" placeholder="GitHub 仓库 (例: username/gravity-tavern)" />
             <button class="btn-xs" id="checkUpdateBtn" type="button">🔍 检查新版</button>
             <button class="btn-xs accent" id="applyUpdateBtn" type="button">⬆️ 一键保留存档更新</button>
           </div>
@@ -1357,13 +1359,13 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       });
     });
 
-    document.getElementById("drawerAgyAuthBtn")?.addEventListener("click", async () => {
+    _oc(document.getElementById("drawerAgyAuthBtn"), (_v380) => _v380.addEventListener("click", async () => {
       try {
         const json = await apiPost("/api/setup/agy-login", {});
         showToast(json.message);
       } catch (err) { showToast(err.message); }
-    });
-    document.getElementById("runDoctorBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("runDoctorBtn"), (_v381) => _v381.addEventListener("click", async () => {
       try {
         const res = await fetch("/api/doctor", { cache: "no-store" });
         const json = await res.json();
@@ -1373,8 +1375,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       } catch (err) {
         showToast(err.message);
       }
-    });
-    document.getElementById("checkUsageBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("checkUsageBtn"), (_v382) => _v382.addEventListener("click", async () => {
       try {
         showToast("正在查询额度…");
         const res = await fetch("/api/usage", { cache: "no-store" });
@@ -1385,31 +1387,31 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       } catch (err) {
         showToast(err.message);
       }
-    });
-    document.getElementById("refreshModelsBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("refreshModelsBtn"), (_v383) => _v383.addEventListener("click", async () => {
       const json = await apiPost("/api/models/refresh", {});
       onStateUpdate(json, null, false);
       showToast(json.message);
-    });
-    document.getElementById("resetConvBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("resetConvBtn"), (_v384) => _v384.addEventListener("click", async () => {
       const json = await apiPost("/api/reset-chat", { target: server.activeCampaignId || "rp:default" });
       onStateUpdate(json, null, false);
       showToast(json.message);
-    });
-    document.getElementById("checkUpdateBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("checkUpdateBtn"), (_v385) => _v385.addEventListener("click", async () => {
       try {
-        const repo = document.getElementById("updateRepoInput")?.value.trim() || "";
+        const repo = _oc(document.getElementById("updateRepoInput"), (_v386) => _v386.value.trim()) || "";
         const qs = repo ? `?repo=${encodeURIComponent(repo)}` : "";
         const res = await fetch(`/api/update/check${qs}`, { cache: "no-store" });
         const json = await res.json();
         if (!res.ok || !json.ok) throw new Error(json.error || "检查更新失败");
         uiState.updateInfo = json.info;
         render("system");
-        showToast(json.info?.hasUpdate ? `发现新版本 v${json.info.remoteVersion}` : (json.info?.message || "当前已是最新版本"));
+        showToast(_oc(json.info, (_v387) => _v387.hasUpdate) ? `发现新版本 v${json.info.remoteVersion}` : (_oc(json.info, (_v388) => _v388.message) || "当前已是最新版本"));
       } catch (err) { showToast(err.message); }
-    });
-    document.getElementById("applyUpdateBtn")?.addEventListener("click", async () => {
-      const repo = document.getElementById("updateRepoInput")?.value.trim() || "";
+    }));
+    _oc(document.getElementById("applyUpdateBtn"), (_v389) => _v389.addEventListener("click", async () => {
+      const repo = _oc(document.getElementById("updateRepoInput"), (_v390) => _v390.value.trim()) || "";
       if (!repo) return showToast("请先输入 GitHub 仓库 (owner/repo)，或直接用 update.bat --from <zip路径>");
       if (!window.confirm(`确认从 ${repo} 安全更新程序代码吗？（所有人物卡、世界书、对话存档都会 100% 保留）`)) return;
       try {
@@ -1418,7 +1420,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         onStateUpdate(json, null, false);
         showToast(json.message);
       } catch (err) { showToast(err.message); }
-    });
+    }));
   }
 
   async function loadArchivePage(data, renderAfter = true) {
@@ -1454,8 +1456,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
   }
 
   function findBookmarkMatch(data, turnLabel, sourceFile, campaignId) {
-    const items = data.bookmarks?.items || [];
-    const targetCamp = campaignId || getActiveCampaign(data)?.id || "rp:default";
+    const items = _oc(data.bookmarks, (_v391) => _v391.items) || [];
+    const targetCamp = campaignId || _oc(getActiveCampaign(data), (_v392) => _v392.id) || "rp:default";
     return items.find((b) => b.campaignId === targetCamp && b.turnLabel === turnLabel && (!sourceFile || b.sourceFile === sourceFile))
       || items.find((b) => b.campaignId === targetCamp && b.turnLabel === turnLabel)
       || null;
@@ -1541,29 +1543,29 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     sheetBody.innerHTML = `${selectorHtml}${bodyHtml}`;
 
-    document.getElementById("archiveFileSelect")?.addEventListener("change", (ev) => {
+    _oc(document.getElementById("archiveFileSelect"), (_v393) => _v393.addEventListener("change", (ev) => {
       av.file = ev.target.value;
       av.offset = 0;
       av.result = null;
       loadArchivePage(data, true);
-    });
-    document.getElementById("archiveSearchBtn")?.addEventListener("click", () => {
-      av.query = document.getElementById("archiveSearchInput")?.value.trim() || "";
+    }));
+    _oc(document.getElementById("archiveSearchBtn"), (_v394) => _v394.addEventListener("click", () => {
+      av.query = _oc(document.getElementById("archiveSearchInput"), (_v395) => _v395.value.trim()) || "";
       av.offset = 0;
       loadArchivePage(data, true);
-    });
-    document.getElementById("archiveSearchInput")?.addEventListener("keydown", (ev) => {
+    }));
+    _oc(document.getElementById("archiveSearchInput"), (_v396) => _v396.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         av.query = ev.target.value.trim();
         av.offset = 0;
         loadArchivePage(data, true);
       }
-    });
-    document.getElementById("archiveClearSearchBtn")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("archiveClearSearchBtn"), (_v397) => _v397.addEventListener("click", () => {
       av.query = "";
       av.offset = 0;
       loadArchivePage(data, true);
-    });
+    }));
     sheetBody.querySelectorAll("#archivePrevBtn").forEach((b) => {
       b.addEventListener("click", () => {
         av.offset = Math.max(0, av.offset - av.limit);
@@ -1586,20 +1588,20 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     });
     sheetBody.querySelectorAll("[data-arch-fav]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const item = av.result?.items?.[Number(btn.dataset.archFav)];
+        const item = _oc(av.result, (_v398) => _oc(_v398.items, (_v399) => _v399[Number(btn.dataset.archFav)]));
         if (!item || typeof openBookmarkModal !== "function") return;
         const camp = getActiveCampaign(data);
-        const existing = findBookmarkMatch(data, item.turnLabel, av.result?.filename);
+        const existing = findBookmarkMatch(data, item.turnLabel, _oc(av.result, (_v400) => _v400.filename));
         openBookmarkModal({
-          id: existing?.id || null,
-          campaignId: existing?.campaignId || camp?.id || "rp:default",
-          campaignTitle: existing?.campaignTitle || camp?.title || "跑团实录",
+          id: _oc(existing, (_v401) => _v401.id) || null,
+          campaignId: _oc(existing, (_v402) => _v402.campaignId) || _oc(camp, (_v403) => _v403.id) || "rp:default",
+          campaignTitle: _oc(existing, (_v404) => _v404.campaignTitle) || _oc(camp, (_v405) => _v405.title) || "跑团实录",
           turnLabel: item.turnLabel,
-          sourceFile: av.result?.filename || "active_session.md",
+          sourceFile: _oc(av.result, (_v406) => _v406.filename) || "active_session.md",
           playerText: item.playerText,
           dmText: item.dmText,
-          category: existing?.category || "",
-          note: existing?.note || "",
+          category: _oc(existing, (_v407) => _v407.category) || "",
+          note: _oc(existing, (_v408) => _v408.note) || "",
         });
       });
     });
@@ -1691,7 +1693,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ${itemsHtml || `<div class="info-block">这里还没有精选收藏～<br/><span style="color:var(--text-muted);font-size:12.5px;">可以在剧情主界面或「历史」归档查看器里，点击任意一轮右上角的 <strong>☆ 精选</strong> 收藏进来 ✨</span></div>`}
     `;
 
-    document.getElementById("bmSearchInput")?.addEventListener("input", (ev) => {
+    _oc(document.getElementById("bmSearchInput"), (_v409) => _v409.addEventListener("input", (ev) => {
       const pos = ev.target.selectionStart;
       bv.query = ev.target.value;
       renderBookmarksTab(data);
@@ -1700,18 +1702,18 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         nextInp.focus();
         if (typeof pos === "number") nextInp.setSelectionRange(pos, pos);
       }
-    });
-    document.getElementById("toggleManageCatsBtn")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("toggleManageCatsBtn"), (_v410) => _v410.addEventListener("click", () => {
       bv.managingCats = !bv.managingCats;
       renderBookmarksTab(data);
-    });
-    document.getElementById("closeManageCats")?.addEventListener("click", () => {
+    }));
+    _oc(document.getElementById("closeManageCats"), (_v411) => _v411.addEventListener("click", () => {
       bv.managingCats = false;
       renderBookmarksTab(data);
-    });
-    document.getElementById("addBmCatBtn")?.addEventListener("click", async () => {
+    }));
+    _oc(document.getElementById("addBmCatBtn"), (_v412) => _v412.addEventListener("click", async () => {
       try {
-        const name = document.getElementById("newBmCatName")?.value.trim();
+        const name = _oc(document.getElementById("newBmCatName"), (_v413) => _v413.value.trim());
         if (!name) return showToast("请输入分类名称");
         const json = await apiPost("/api/bookmarks/categories", { action: "add", name });
         onStateUpdate(json, null, false);
@@ -1719,7 +1721,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       } catch (err) {
         showToast(err.message);
       }
-    });
+    }));
     sheetBody.querySelectorAll("[data-rename-cat]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
