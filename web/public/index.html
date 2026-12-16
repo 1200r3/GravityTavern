@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-visual="study">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#141318" />
+  <title>引力酒馆 · GravityTavern</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-256.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部紧凑状态栏 -->
+    <header class="top-bar">
+      <div class="top-meta" id="topMeta" role="button" tabindex="0" title="点击展开状态与档案">
+        <div class="top-title-row">
+          <span class="turn-badge" id="turnBadge">T0</span>
+          <span class="location-text" id="locationText">加载中…</span>
+        </div>
+        <div class="top-sub-row">
+          <span id="timeText">--:--</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button class="icon-btn" id="homeBtn" type="button" title="首页 / Home">🏠</button>
+        <button class="icon-pill" id="langCycleBtn" type="button" title="切换界面语言 / Language">🌐 中</button>
+        <button class="icon-pill" id="skinCycleBtn" type="button" title="切换视觉风格 / Theme Style">
+          <span id="skinLabel">📖 书房</span>
+        </button>
+        <button class="icon-pill" id="viewModeBtn" type="button" title="切换对话流 / 仅本轮">
+          <span id="viewModeLabel">对话</span>
+        </button>
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="切换明暗主题">☀️</button>
+        <button class="icon-btn primary-tint badge-host" id="drawerBtn" type="button" aria-label="打开管理抽屉">
+          📋<span class="notif-dot hidden" id="pendingBadgeDot"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 会话切换 + 统一模型(含档位)切换控制条 -->
+    <div class="switcher-bar">
+      <div class="switcher-group channel-group">
+        <select id="channelSelect" class="compact-select" aria-label="切换会话"></select>
+        <button class="mini-square-btn" id="quickNewSaveBtn" type="button" title="一键开新档">＋</button>
+        <button class="icon-pill" id="manageSessionsBtn" type="button" data-i18n="manageSessions" title="打开会话与存档管理">🗂️ 会话管理</button>
+      </div>
+      <div class="switcher-group model-group">
+        <select id="modelSelect" class="compact-select" aria-label="切换模型与思考档位"></select>
+      </div>
+    </div>
+
+    <!-- 电脑端专属：手机请求授权实时提醒条（仅 localhost 可见） -->
+    <div class="lan-alert-bar hidden" id="lanPendingBanner"></div>
+
+    <!-- 剧情 / 对话阅读流 -->
+    <main class="story-viewport" id="storyViewport">
+      <div class="story-container" id="storyContainer">
+        <div class="loading-state">正在读取剧本与档案…</div>
+      </div>
+    </main>
+
+    <!-- 底部拇指操作区 -->
+    <footer class="composer-wrap">
+      <!-- 快捷工具展开区：轮次快速跳转滑块 & 输入框 -->
+      <div class="sub-panel hidden" id="turnJumpPanel"></div>
+
+      <!-- 快捷工具展开区：状态栏面板（点底部 HP/SAN/MP 快捷键展开） -->
+      <div class="sub-panel hidden" id="statusShortcutPanel"></div>
+
+      <!-- 快捷工具展开区：掷骰 / TRPG 检定 -->
+      <div class="sub-panel hidden" id="dicePanel">
+        <div id="diceTrayBody"></div>
+        <div class="dice-result hidden" id="diceResultBox"></div>
+      </div>
+
+      <!-- 快捷工具展开区：OOC -->
+      <div class="sub-panel hidden" id="oocPanel">
+        <input
+          class="ooc-input"
+          id="oocInput"
+          type="text"
+          placeholder="后台 OOC 指令（如：切换纯叙事流 / 改设定 / 请求察觉检定）"
+          aria-label="后台 OOC 指令"
+        />
+      </div>
+
+      <!-- 快捷操作栏（已移除冲突思考按钮，整合进顶部模型选择） -->
+      <div class="quick-bar" id="unifiedQuickBar">
+        <button class="mini-chip rp-only hidden" id="statusShortcutBtn" type="button" title="点击展开完整数值与休整面板">❤️ --</button>
+        <button class="mini-chip rp-only" id="turnJumpBtn" type="button" data-i18n="jumpTurnBtn" title="滑块或输入轮次快速跳转定位">📍 跳轮</button>
+        <button class="mini-chip active" id="execModeBtn" type="button" title="切换 单次直出(省流1次调用) / 工具联网模式">⚡ 单次直出</button>
+        <button class="mini-chip rp-only active" id="lengthModeBtn" type="button" title="切换剧情篇幅：长卷 / 细腻 / 适中">📚 长卷</button>
+        <button class="mini-chip rp-only" id="toggleDiceBtn" type="button" data-i18n="diceBtn">🎲 掷骰</button>
+        <button class="mini-chip rp-only" id="toggleOocBtn" type="button" data-i18n="oocBtn">⚙️ OOC</button>
+        <button class="mini-chip rp-only" id="quickPresetBtn" type="button" data-i18n="presetBtn">🎛️ 预设</button>
+        <button class="mini-chip rp-only" id="quickCharsBtn" type="button" data-i18n="charsBtn">🎭 角色</button>
+        <button class="mini-chip rp-only" id="quickWorldBtn" type="button" data-i18n="worldBtn">📖 世界书</button>
+        <button class="mini-chip rp-only" id="archiveBtn" type="button" data-i18n="archiveBtn">📦 归档</button>
+        <button class="mini-chip rp-only hidden" id="loadSampleBtn" type="button">✨ 填入示例</button>
+        <button class="mini-chip rp-only" id="refreshBtn" type="button" data-i18n="refreshBtn">↻ 同步</button>
+        <button class="mini-chip chat-only hidden" id="tplCharBtn" type="button">👤 建人物卡</button>
+        <button class="mini-chip chat-only hidden" id="tplWorldBtn" type="button">🌍 建世界书</button>
+        <button class="mini-chip chat-only hidden" id="tplResetBtn" type="button">🎬 换题材</button>
+        <button class="mini-chip chat-only hidden" id="clearChatBtn" type="button">🧹 清空对话</button>
+      </div>
+
+      <!-- 主输入框 -->
+      <div class="input-row">
+        <textarea
+          id="icInput"
+          rows="1"
+          data-i18n-placeholder="inputPlaceholderRp"
+          placeholder="写下你的行动与台词…"
+          aria-label="输入内容"
+        ></textarea>
+        <button class="send-btn" id="sendBtn" type="button" data-i18n="sendBtn">发送</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 底部抽屉：会话 / 人物 / 世界书 / 预设 / 历史 / 精选 / 控制台 -->
+  <div class="sheet-backdrop hidden" id="sheetBackdrop">
+    <section class="bottom-sheet" role="dialog" aria-modal="true" aria-label="酒馆管理面板">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="sheet-tabs" role="tablist">
+          <button class="tab-btn active" type="button" data-tab="sessions" data-i18n="tabSessions">会话</button>
+          <button class="tab-btn" type="button" data-tab="chars" data-i18n="tabChars">人物</button>
+          <button class="tab-btn" type="button" data-tab="world" data-i18n="tabWorld">世界书</button>
+          <button class="tab-btn" type="button" data-tab="presets" data-i18n="tabPresets">预设</button>
+          <button class="tab-btn" type="button" data-tab="archives" data-i18n="tabArchives">历史</button>
+          <button class="tab-btn" type="button" data-tab="bookmarks" data-i18n="tabBookmarks">精选</button>
+          <button class="tab-btn" type="button" data-tab="system" data-i18n="tabSystem">控制台</button>
+        </div>
+        <button class="close-btn" id="closeSheetBtn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="sheet-body" id="sheetBody"></div>
+    </section>
+  </div>
+
+  <!-- 极简 4 入口开箱首页弹窗 -->
+  <div class="modal-backdrop hidden" id="homeOverlayBackdrop">
+    <section class="modal-card home-modal-card" role="dialog" aria-modal="true" aria-label="引力酒馆首页">
+      <div class="info-head">
+        <h3 data-i18n="homeTitle">🌌 引力酒馆 · GravityTavern</h3>
+        <button class="btn-xs" id="closeHomeOverlayBtn" type="button" data-i18n="homeBack">回到当前</button>
+      </div>
+      <p class="info-sub" style="margin-bottom:10px;" data-i18n="homeSub">Antigravity 专属零依赖本地与手机端叙事跑团终端 · 纯 Markdown 创作主权</p>
+      <div class="home-entry-grid" id="homeEntryGrid"></div>
+    </section>
+  </div>
+
+  <!-- 电脑桌面端：手机接入窗口授权弹窗 -->
+  <div class="modal-backdrop hidden" id="lanAuthModalBackdrop">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-label="授权设备接入">
+      <div class="info-head">
+        <h3 data-i18n="authModalTitle">🔐 窗口授权 · 新设备请求连入酒馆</h3>
+        <button class="btn-xs" id="closeLanAuthModalBtn" type="button" data-i18n="authLater">稍后处理</button>
+      </div>
+      <div id="lanAuthModalBody"></div>
+    </section>
+  </div>
+
+  <!-- 精选收藏弹窗（选择分类与备注） -->
+  <div class="modal-backdrop hidden" id="bmModalBackdrop">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-label="收藏到精选">
+      <div class="info-head">
+        <h3 id="bmModalTitle">⭐ 收藏到精选</h3>
+        <button class="btn-xs" id="closeBmModalBtn" type="button">关闭</button>
+      </div>
+      <div class="info-sub" id="bmModalMeta"></div>
+      <div class="form-field">
+        <label>选择分类（点击切换）</label>
+        <div class="check-grid" id="bmCatChips"></div>
+      </div>
+      <div class="form-field">
+        <label>或输入新分类名（可选）</label>
+        <input id="bmNewCatInput" type="text" placeholder="例如：高甜时刻 / 推理神反转" maxlength="20" />
+      </div>
+      <div class="form-field">
+        <label>备注 / 标题（可选）</label>
+        <input id="bmNoteInput" type="text" placeholder="记一句这句话为何精彩…" maxlength="120" />
+      </div>
+      <div class="toolbar-row" style="margin-bottom:0;">
+        <button class="btn-sm danger hidden" id="deleteBmModalBtn" type="button">🗑️ 移出精选</button>
+        <button class="btn-sm primary" id="saveBmModalBtn" type="button">⭐ 保存精选</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 轻提示 -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
