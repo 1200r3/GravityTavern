@@ -7,7 +7,7 @@
   <title>引力酒馆 · GravityTavern</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-256.png" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=4.1" />
 </head>
 <body>
   <div class="app-shell">
@@ -193,6 +193,27 @@
   <!-- 轻提示 -->
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/app.js" type="module"></script>
+  <script>
+    window.__gtBootDone = false;
+    (function () {
+      function showBootFallback(msg) {
+        if (window.__gtBootDone) return;
+        var box = document.getElementById("storyContainer");
+        if (!box) return;
+        var safe = String(msg || "脚本或状态加载超时").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        box.innerHTML = '<div class="error-banner"><div>⚠️ 页面初始化受阻：' + safe + '</div><div class="error-actions"><button class="btn-xs accent" type="button" onclick="location.replace(\'/?t=\'+Date.now())">↻ 清理缓存重连</button></div></div>';
+      }
+      window.addEventListener("error", function (ev) {
+        if (!window.__gtBootDone) showBootFallback((ev && ev.message) || "脚本运行异常");
+      });
+      window.addEventListener("unhandledrejection", function (ev) {
+        if (!window.__gtBootDone && ev && ev.reason) showBootFallback(ev.reason.message || String(ev.reason));
+      });
+      setTimeout(function () {
+        if (!window.__gtBootDone) showBootFallback("15 秒内未完成模块初始化（可能是旧缓存或局域网连接中断）");
+      }, 15000);
+    })();
+  </script>
+  <script src="/app.js?v=4.1" type="module"></script>
 </body>
 </html>

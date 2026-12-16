@@ -12,6 +12,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import readline from "node:readline";
+import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -580,12 +581,45 @@ async function runDiceCommand(expr, mode) {
   });
 }
 
+function sendCompressedBuffer(req, res, statusCode, headers, buf) {
+  const rawBuf = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf), "utf8");
+  const acceptEnc = String(req?.headers?.["accept-encoding"] || "");
+  if (rawBuf.length > 1024 && acceptEnc.includes("gzip")) {
+    zlib.gzip(rawBuf, { level: 6 }, (err, gz) => {
+      if (err || res.headersSent) {
+        if (!res.headersSent) {
+          res.writeHead(statusCode, { ...headers, "Content-Length": rawBuf.length });
+          res.end(rawBuf);
+        }
+        return;
+      }
+      res.writeHead(statusCode, {
+        ...headers,
+        "Content-Encoding": "gzip",
+        Vary: "Accept-Encoding",
+        "Content-Length": gz.length,
+      });
+      res.end(gz);
+    });
+    return;
+  }
+  res.writeHead(statusCode, { ...headers, "Content-Length": rawBuf.length });
+  res.end(rawBuf);
+}
+
 function sendJson(res, statusCode, data) {
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  res.end(JSON.stringify(data));
+  const raw = Buffer.from(JSON.stringify(data), "utf8");
+  sendCompressedBuffer(
+    res.req,
+    res,
+    statusCode,
+    {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      Pragma: "no-cache",
+    },
+    raw
+  );
 }
 
 function readJsonBody(req, maxBytes = 512 * 1024) {
@@ -2433,7 +2467,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   sendJson(res, 404, { ok: false, error: "API 路由不存在" });
 }
 
-async function handleStaticRequest(res, pathname) {
+async function handleStaticRequest(req, res, pathname) {
   let baseDir = PUBLIC_DIR;
   let target = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
   if (pathname.startsWith("/assets/")) {
@@ -2457,15 +2491,35 @@ async function handleStaticRequest(res, pathname) {
     }
     const ext = path.extname(resolved).toLowerCase();
     const content = await fsp.readFile(resolved);
-    res.writeHead(200, {
+    const headers = {
       "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
-      "Cache-Control": "no-store",
-    });
-    res.end(content);
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      Pragma: "no-cache",
+    };
+    if ([".html", ".css", ".js", ".json", ".svg"].includes(ext)) {
+      sendCompressedBuffer(req, res, 200, headers, content);
+    } else {
+      res.writeHead(200, { ...headers, "Content-Length": content.length });
+      res.end(content);
+    }
   } catch {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not Found");
   }
+}
+
+const recentLanLogs = [];
+function recordLanRequest(req, pathname, status, ms) {
+  if (isLoopbackRequest(req)) return;
+  recentLanLogs.unshift({
+    at: new Date().toISOString(),
+    ip: req.socket?.remoteAddress || "",
+    method: req.method,
+    path: pathname,
+    status,
+    ms,
+  });
+  if (recentLanLogs.length > 40) recentLanLogs.length = 40;
 }
 
 const notifiedTerminalPendingIds = new Set();
@@ -2485,12 +2539,22 @@ function notifyTerminalPending(pending) {
 
 function createAppServer() {
   const server = http.createServer(async (req, res) => {
+    const reqStart = Date.now();
+    let reqPath = "/";
+    res.on("finish", () => {
+      recordLanRequest(req, reqPath, res.statusCode, Date.now() - reqStart);
+    });
     try {
       const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
       const pathname = decodeURIComponent(url.pathname);
+      reqPath = pathname;
 
       // LAN / Hotspot Device Authorization Gate
       const isLocal = isLoopbackRequest(req);
+      if (isLocal && req.method === "GET" && pathname === "/api/debug/recent-clients") {
+        sendJson(res, 200, { ok: true, logs: recentLanLogs });
+        return;
+      }
       const isPublicAuthPoll = pathname === "/api/devices/poll";
       if (!isLocal && !isPublicAuthPoll) {
         const authed = deviceManager.findAuthorizedDevice(req);
@@ -2539,7 +2603,7 @@ function createAppServer() {
       if (pathname.startsWith("/api/")) {
         await handleApiRequest(req, res, pathname, url);
       } else {
-        await handleStaticRequest(res, pathname);
+        await handleStaticRequest(req, res, pathname);
       }
     } catch (err) {
       if (!res.headersSent) {

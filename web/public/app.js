@@ -1,5 +1,5 @@
-import { escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js";
-import { SUPPORTED_LANGS, detectDefaultLang, t, applyStaticI18n } from "/i18n.js";
+import { escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.1";
+import { SUPPORTED_LANGS, detectDefaultLang, t, applyStaticI18n } from "/i18n.js?v=4.1";
 
 const el = {
   topMeta: document.getElementById("topMeta"),
@@ -207,6 +207,12 @@ function renderLanBanner(data) {
   }
 
   if (!el.lanPendingBanner) return;
+  const isModalNowOpen = el.lanAuthModalBackdrop && !el.lanAuthModalBackdrop.classList.contains("hidden");
+  if (isModalNowOpen) {
+    // Avoid duplicating the modal & top banner at the same time
+    el.lanPendingBanner.classList.add("hidden");
+    return;
+  }
   const first = pending[0];
   el.lanPendingBanner.innerHTML = `
     <div>
@@ -1326,7 +1332,7 @@ function openDrawerTab(tabName) {
 async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   const sigParam = onlyIfChanged && appState.lastSignature ? `?sig=${encodeURIComponent(appState.lastSignature)}` : "";
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
+  const timer = setTimeout(() => ctrl.abort(), 25000);
   let res;
   try {
     res = await fetch(`/api/state${sigParam}`, { cache: "no-store", signal: ctrl.signal });
@@ -1335,6 +1341,7 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   }
   const json = await res.json();
   if (res.status === 401 || json.authRequired) {
+    window.__gtBootDone = true;
     location.replace("/");
     return;
   }
@@ -1761,6 +1768,7 @@ function bindEvents() {
     el.lanAuthModalBackdrop?.classList.add("hidden");
     const pending = appState.data?.devices?.pending || [];
     for (const p of pending) appState.dismissedPendingIds.add(p.id);
+    if (appState.data) renderLanBanner(appState.data);
   };
   el.closeLanAuthModalBtn?.addEventListener("click", dismissLanModal);
   el.lanAuthModalBackdrop?.addEventListener("click", (e) => {
@@ -2012,9 +2020,10 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("online", () => {
   refreshState(false, true).catch(() => {});
 });
-function startSyncBoot() {
+function startSyncBoot(attempt = 1) {
   refreshState(true)
     .then(() => {
+      window.__gtBootDone = true;
       if (!appState.syncTimer) {
         appState.syncTimer = setInterval(() => {
           if (!appState.isSending && !document.hidden) {
@@ -2024,18 +2033,23 @@ function startSyncBoot() {
       }
     })
     .catch((err) => {
+      if (attempt < 3) {
+        setTimeout(() => startSyncBoot(attempt + 1), 1000);
+        return;
+      }
+      window.__gtBootDone = true;
       const msg = err?.name === "AbortError" ? "请求超时（热点/局域网连接较慢）" : (err?.message || "连接失败");
       el.storyContainer.innerHTML = `
         <div class="error-banner">
           <div>连接本地服务失败：${escapeHtml(msg)}</div>
           <div class="error-actions">
             <button class="btn-xs accent" id="bootRetryBtn" type="button">🔄 立即重连</button>
-            <button class="btn-xs" id="bootReloadBtn" type="button">↻ 刷新页面</button>
+            <button class="btn-xs" id="bootReloadBtn" type="button">↻ 清理缓存刷新</button>
           </div>
         </div>
       `;
-      document.getElementById("bootRetryBtn")?.addEventListener("click", startSyncBoot);
-      document.getElementById("bootReloadBtn")?.addEventListener("click", () => location.replace("/"));
+      document.getElementById("bootRetryBtn")?.addEventListener("click", () => startSyncBoot(1));
+      document.getElementById("bootReloadBtn")?.addEventListener("click", () => location.replace(`/?t=${Date.now()}`));
     });
 }
-startSyncBoot();
+startSyncBoot(1);

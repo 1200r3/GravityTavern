@@ -1330,6 +1330,22 @@ html[data-visual="dossier"] .card-avatar {
     padding: 8px 20px;
     gap: 12px;
   }
+  .channel-group {
+    flex: 1.2 1 56%;
+  }
+  .model-group {
+    flex: 0.8 1 44%;
+  }
+  #manageSessionsBtn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .quick-bar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 6px;
+    padding-bottom: 8px;
+  }
   .story-viewport {
     padding: 18px 26px 28px;
   }
