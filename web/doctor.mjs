@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   resolveAgyBinary,
-  detectAgyCapabilities,
+  detectAgyCapabilitiesAsync,
   fetchAvailableModelsAsync,
   fetchUsageAsync,
 } from "./agy.mjs";
@@ -54,7 +54,7 @@ export function checkPortFree(port = 3210) {
 export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {}) {
   const nodeOk = Number.parseInt(process.versions.node.split(".")[0], 10) >= 18;
   const agyBin = resolveAgyBinary();
-  const agyCaps = detectAgyCapabilities(agyBin);
+  const agyCaps = await detectAgyCapabilitiesAsync(agyBin);
 
   let models = [];
   let modelsOk = false;
@@ -69,8 +69,15 @@ export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {
       usageRows = await fetchUsageAsync(agyBin);
       authOk = true;
     } catch (err) {
-      authOk = false;
-      authError = err.message;
+      const msg = err?.message || String(err || "查询失败");
+      const isTimeout = /超时|ETIMEDOUT|timed out/i.test(msg);
+      if (isTimeout && modelsOk) {
+        authOk = true;
+        authError = `额度查询较慢（${msg}），但模型列表已正常连通`;
+      } else {
+        authOk = false;
+        authError = msg;
+      }
     }
   }
 

@@ -15,6 +15,10 @@ export const FALLBACK_MODELS = [
   { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)", group: "Gemini 4 Neon" },
   { id: "gemini-4-neon-medium", label: "Gemini 4 Neon (Medium)", group: "Gemini 4 Neon" },
   { id: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)", group: "Gemini 4 Neon" },
+  { id: "gemini-helium-xhigh", label: "Gemini Helium (XHigh)", group: "Gemini Helium" },
+  { id: "gemini-helium-high", label: "Gemini Helium (High)", group: "Gemini Helium" },
+  { id: "gemini-helium-medium", label: "Gemini Helium (Medium)", group: "Gemini Helium" },
+  { id: "gemini-helium-low", label: "Gemini Helium (Low)", group: "Gemini Helium" },
   { id: "gemini-4-hydrogen-xhigh", label: "Gemini 4 Hydrogen (XHigh)", group: "Gemini 4 Hydrogen" },
   { id: "gemini-4-hydrogen-high", label: "Gemini 4 Hydrogen (High)", group: "Gemini 4 Hydrogen" },
   { id: "gemini-4-hydrogen-medium", label: "Gemini 4 Hydrogen (Medium)", group: "Gemini 4 Hydrogen" },
@@ -27,13 +31,13 @@ export const FALLBACK_MODELS = [
   { id: "claude-sonnet-5-5-low", label: "Claude Sonnet 5.5 (Low)", group: "Claude" },
   { id: "gemini-pro-orchestrator", label: "Orchestrator (Carbon)", group: "Orchestrator" },
   { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)", group: "Orchestrator" },
-  { id: "gemini-pro-orchestrator-argon", label: "Orchestrator (Argon)", group: "Orchestrator" },
 ];
 
 export function classifyModelGroup(id, label) {
   const s = `${id} ${label}`.toLowerCase();
   if (s.includes("opus") || s.includes("sonnet") || s.includes("claude")) return "Claude";
   if (s.includes("orchestrator")) return "Orchestrator";
+  if (s.includes("helium")) return "Gemini Helium";
   if (s.includes("carbon")) return "Gemini 4 Carbon";
   if (s.includes("neon")) return "Gemini 4 Neon";
   if (s.includes("hydrogen")) return "Gemini 4 Hydrogen";
@@ -63,32 +67,41 @@ export function resolveAgyBinary() {
   return null;
 }
 
-export function detectAgyCapabilities(agyBin) {
-  const empty = {
-    available: false,
-    bin: agyBin || null,
-    supportsSkipPermissions: false,
-    supportsInputFormat: false,
-    supportsOutputFormat: false,
-    supportsConversation: false,
-    supportsMode: false,
-    supportsModel: false,
-    supportsDisableSlash: false,
-    supportsEffort: false,
-    probeError: agyBin ? null : "未找到 agy 可执行文件",
-  };
-  if (!agyBin) return empty;
-
-  const res = spawnSync(agyBin, ["--help"], {
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 6000,
-  });
-  if (res.error) return { ...empty, probeError: res.error.message };
-
-  const helpText = `${res.stdout || ""}\n${res.stderr || ""}`;
+export function buildFallbackCapabilities(agyBin, probeError = null) {
+  if (!agyBin) {
+    return {
+      available: false,
+      bin: null,
+      supportsSkipPermissions: false,
+      supportsInputFormat: false,
+      supportsOutputFormat: false,
+      supportsConversation: false,
+      supportsMode: false,
+      supportsModel: false,
+      supportsDisableSlash: false,
+      supportsEffort: false,
+      probeError: probeError || "未找到 agy 可执行文件",
+    };
+  }
   return {
-    available: res.status === 0 || helpText.length > 0,
+    available: true,
+    bin: agyBin,
+    supportsSkipPermissions: true,
+    supportsInputFormat: true,
+    supportsOutputFormat: true,
+    supportsConversation: true,
+    supportsMode: true,
+    supportsModel: true,
+    supportsDisableSlash: true,
+    supportsEffort: true,
+    probeError: probeError || null,
+    assumedFallback: true,
+  };
+}
+
+function parseCapabilitiesFromHelp(agyBin, helpText, status) {
+  return {
+    available: status === 0 || helpText.length > 0,
     bin: agyBin,
     supportsSkipPermissions: helpText.includes("--dangerously-skip-permissions"),
     supportsInputFormat: helpText.includes("--input-format"),
@@ -98,8 +111,65 @@ export function detectAgyCapabilities(agyBin) {
     supportsModel: helpText.includes("--model"),
     supportsDisableSlash: helpText.includes("--disable-slash-commands"),
     supportsEffort: helpText.includes("--effort"),
-    probeError: res.status === 0 ? null : `exit ${res.status}`,
+    probeError: status === 0 ? null : `exit ${status}`,
   };
+}
+
+export function detectAgyCapabilities(agyBin, timeoutMs = 25000) {
+  if (!agyBin) return buildFallbackCapabilities(null);
+
+  const res = spawnSync(agyBin, ["--help"], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: timeoutMs,
+  });
+  if (res.error) {
+    const isTimeout = res.error.code === "ETIMEDOUT" || /ETIMEDOUT|timed out/i.test(res.error.message || "");
+    if (isTimeout && fs.existsSync(agyBin)) {
+      return buildFallbackCapabilities(agyBin, `探测超时（>${Math.round(timeoutMs / 1000)}s），已按默认 CLI 参数直连`);
+    }
+    return { ...buildFallbackCapabilities(null), bin: agyBin, probeError: res.error.message };
+  }
+
+  const helpText = `${res.stdout || ""}\n${res.stderr || ""}`;
+  return parseCapabilitiesFromHelp(agyBin, helpText, res.status);
+}
+
+export function detectAgyCapabilitiesAsync(agyBin, timeoutMs = 25000) {
+  return new Promise((resolve) => {
+    if (!agyBin) return resolve(buildFallbackCapabilities(null));
+    const child = spawn(agyBin, ["--help"], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill("SIGTERM"); } catch {}
+      if (fs.existsSync(agyBin)) {
+        resolve(buildFallbackCapabilities(agyBin, `探测超时（>${Math.round(timeoutMs / 1000)}s），已按默认 CLI 参数直连`));
+      } else {
+        resolve({ ...buildFallbackCapabilities(null), bin: agyBin, probeError: "ETIMEDOUT" });
+      }
+    }, timeoutMs);
+    child.stdout.on("data", (c) => (stdout += c.toString("utf8")));
+    child.stderr.on("data", (c) => (stderr += c.toString("utf8")));
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ...buildFallbackCapabilities(null), bin: agyBin, probeError: err.message });
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(parseCapabilitiesFromHelp(agyBin, `${stdout}\n${stderr}`, code));
+    });
+  });
 }
 
 export function parseModelsText(text) {
@@ -123,7 +193,7 @@ export function fetchAvailableModels(agyBin) {
   const res = spawnSync(agyBin, ["models"], {
     encoding: "utf8",
     windowsHide: true,
-    timeout: 15000,
+    timeout: 45000,
   });
   if (res.error || res.status !== 0) return [...FALLBACK_MODELS];
   const models = parseModelsText(res.stdout);
@@ -142,9 +212,9 @@ export function fetchAvailableModelsAsync(agyBin) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      child.kill("SIGTERM");
+      try { child.kill("SIGTERM"); } catch {}
       resolve([...FALLBACK_MODELS]);
-    }, 15000);
+    }, 45000);
     child.stdout.on("data", (c) => (stdout += c.toString("utf8")));
     child.on("error", () => {
       if (settled) return;
@@ -171,17 +241,24 @@ export function fetchUsageAsync(agyBin) {
     });
     let stdout = "";
     let stderr = "";
+    let settled = false;
     const timer = setTimeout(() => {
-      child.kill("SIGTERM");
-      reject(new Error("查询额度超时"));
-    }, 15000);
+      if (settled) return;
+      settled = true;
+      try { child.kill("SIGTERM"); } catch {}
+      reject(new Error("查询额度超时（超过 60 秒，agy 正在繁忙或冷启动）"));
+    }, 60000);
     child.stdout.on("data", (c) => (stdout += c.toString("utf8")));
     child.stderr.on("data", (c) => (stderr += c.toString("utf8")));
     child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       reject(err);
     });
     child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       if (code !== 0 && !stdout.trim()) {
         return reject(new Error(stderr.trim() || `usage exited with ${code}`));

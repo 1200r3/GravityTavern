@@ -19,7 +19,8 @@ import { fileURLToPath } from "node:url";
 import {
   FALLBACK_MODELS,
   resolveAgyBinary,
-  detectAgyCapabilities,
+  buildFallbackCapabilities,
+  detectAgyCapabilitiesAsync,
   fetchAvailableModels,
   fetchAvailableModelsAsync,
   fetchUsageAsync,
@@ -199,12 +200,16 @@ let cachedChats = loadChatsMeta();
 let cachedCampaigns = loadCampaignsMeta();
 let cachedBookmarks = loadBookmarksMeta();
 
-let agyCaps = detectAgyCapabilities(resolveAgyBinary());
+const initialAgyBin = resolveAgyBinary();
+let agyCaps = buildFallbackCapabilities(initialAgyBin);
 let availableModels = [...FALLBACK_MODELS];
-if (agyCaps.available) {
-  fetchAvailableModelsAsync(agyCaps.bin).then((list) => {
+if (initialAgyBin) {
+  detectAgyCapabilitiesAsync(initialAgyBin).then((caps) => {
+    if (caps && caps.available) agyCaps = caps;
+  }).catch(() => {});
+  fetchAvailableModelsAsync(initialAgyBin).then((list) => {
     if (Array.isArray(list) && list.length > 0) availableModels = list;
-  });
+  }).catch(() => {});
 }
 
 function loadSessionMeta() {
@@ -650,9 +655,11 @@ function readJsonBody(req, maxBytes = 512 * 1024) {
 
 async function ensureAgyReady() {
   if (!agyCaps.available) {
-    agyCaps = detectAgyCapabilities(resolveAgyBinary());
+    const bin = resolveAgyBinary();
+    agyCaps = await detectAgyCapabilitiesAsync(bin);
     if (agyCaps.available) {
-      availableModels = fetchAvailableModels(agyCaps.bin);
+      const list = await fetchAvailableModelsAsync(agyCaps.bin);
+      if (Array.isArray(list) && list.length > 0) availableModels = list;
     }
   }
   return agyCaps.available;
@@ -1682,8 +1689,10 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/models/refresh") {
-    agyCaps = detectAgyCapabilities(resolveAgyBinary());
-    availableModels = fetchAvailableModels(agyCaps.bin);
+    const bin = resolveAgyBinary();
+    agyCaps = await detectAgyCapabilitiesAsync(bin);
+    const list = await fetchAvailableModelsAsync(agyCaps.bin);
+    if (Array.isArray(list) && list.length > 0) availableModels = list;
     const state = await collectWorkspaceState(req);
     sendJson(res, 200, { ok: true, message: `已刷新 ${availableModels.length} 个模型`, ...state });
     return;

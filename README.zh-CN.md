@@ -40,7 +40,7 @@
 
 - **🛡️ 不用反代 · 直连官方 `agy` 订阅 · 无封号风险（零依赖）**：
   - 直接通过官方本地 `agy CLI` 使用你的 Antigravity 订阅额度畅玩酒馆，**无需第三方反代、无需提取/中转凭证、无封号风险**；
-  - 全站仅使用 Node.js 原生内置模块；单次直出仅 1 次 CLI 调用，整合 Gemini 4（Carbon / Neon / Hydrogen / Orchestrator）与 Claude 5.5 全系列模型与思考档位，彻底消除参数冲突卡死。
+  - 全站仅使用 Node.js 原生内置模块；单次直出仅 1 次 CLI 调用，整合 Gemini 4（Carbon / Neon / Hydrogen / Orchestrator）、Gemini Helium 与 Claude 5.5 全系列共 23 个模型与思考档位，彻底消除参数冲突卡死。
 - **📱 电脑开热点 / 手机 & 平板扫码直连（命令行 & 窗口双向免配对码授权）**：
   - 针对手机与平板（含较老款 Android 平板 WebView / 旧版 iPad）做了 ES2018 语法兼容、原生 Gzip 压缩传输与专门的平板双栏/宽屏断点适配；
   - 终端输出高对比度双空格 ANSI 块二维码 + 网卡编号切换（输入 `2` 等即可切换 Wi-Fi 网卡），扫码直达网页；
