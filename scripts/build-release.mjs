@@ -183,7 +183,18 @@ export async function buildCleanRelease(outBaseDir = path.join(ROOT_DIR, "dist")
       [
         "-NoProfile",
         "-Command",
-        "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory($env:GT_STAGE, $env:GT_ZIP)",
+        // Windows PowerShell 5 may emit backslashes from CreateFromDirectory.
+        // Explicit entry names also work with macOS and Linux archive readers.
+        `$ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $root = [IO.Path]::GetFullPath($env:GT_STAGE)
+        $archive = [IO.Compression.ZipFile]::Open($env:GT_ZIP, 'Create')
+        try {
+          foreach ($file in [IO.Directory]::EnumerateFiles($root, '*', 'AllDirectories')) {
+            $name = $file.Substring($root.Length + 1).Replace([char]92, [char]47)
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file, $name)
+          }
+        } finally { $archive.Dispose() }`,
       ],
       { encoding: "utf8", windowsHide: true, env: { ...process.env, GT_STAGE: releaseDir, GT_ZIP: zipPath } }
     );

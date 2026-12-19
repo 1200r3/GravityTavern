@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { applySafeUpdate } from "./update.mjs";
 import { createHash } from "node:crypto";
 import { createDeviceManager } from "../web/devices.mjs";
 import { renderQrSvg } from "../web/qr.mjs";
@@ -131,4 +132,30 @@ test("release rejects incompatible syntax and private files", async t => {
   const dir = await scratch(t);
   await writeFile(join(dir, ".web_private.json"), "{}");
   await assert.rejects(verifyCleanReleaseTree(dir), /privacy check FAILED/);
+});
+
+test("updating application files keeps saves, imported assets and local metadata", async t => {
+  const dir = await scratch(t);
+  const rootDir = join(dir, "本地 副本");
+  const fromPath = join(dir, "更新来源");
+  const protectedFiles = [
+    "characters/pcs/demo.md", "world/story.md", "state/current_state.md", "turns/player_input.md",
+    "sessions/logs/active_session.md", "sessions/campaigns/demo/checkpoint.md", "imports/card.json",
+    "assets/avatars/demo.png", "web/.web_devices.json", "web/.web_chats.json", "web/.web_session.json",
+    "web/.web_campaigns.json", "web/.web_bookmarks.json"
+  ];
+  for (const file of protectedFiles) {
+    for (const folder of [rootDir, fromPath]) {
+      const dest = join(folder, file);
+      await mkdir(dirname(dest), { recursive: true });
+      await writeFile(dest, folder === rootDir ? "keep:" + file : "incoming");
+    }
+  }
+  await writeFile(join(fromPath, "web/server.mjs"), "// updated");
+  const info = await applySafeUpdate({ rootDir, fromPath, noShortcut: true });
+  assert.equal(await readFile(join(rootDir, "web/server.mjs"), "utf8"), "// updated");
+  for (const file of protectedFiles) {
+    assert.equal(await readFile(join(rootDir, file), "utf8"), "keep:" + file);
+  }
+  assert.equal(await readFile(join(info.backupDir, "web/.web_devices.json"), "utf8"), "keep:web/.web_devices.json");
 });
