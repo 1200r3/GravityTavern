@@ -73,6 +73,8 @@ test("address selection survives refresh and falls back after unplugging", () =>
   assert.equal(pick(urls), urls[1]);
   assert.equal(pick([urls[0]]), urls[0]);
   assert.equal(pick([]), undefined);
+  assert.deepEqual(networkUrls(3210, "0.0.0.0", {}), []);
+  assert.equal(networkUrls(3210, "0.0.0.0", { ethernet: addr("192.168.1.42") })[0].url, "http://192.168.1.42:3210");
   // This exact symbol was decoded independently with jsQR.
   assert.equal(createHash("sha256").update(renderQrSvg(urls[0].url)).digest("hex"),
     "e3fde4cc3c9dd3f832530ad9da40d5f2d2718976d42b26266c23280d4f738e0f");

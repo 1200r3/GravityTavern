@@ -59,6 +59,9 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
       req.end(body && JSON.stringify(body));
     });
   }
+  const ready = await send("/api/ready");
+  assert.equal(ready.code, 200);
+  assert.equal(ready.headers["x-gravity-tavern"], "ready");
   assert.equal((await send("/api/qr")).code, 503);
   assert.equal((await send("/api/state", { phone: true })).code, 401);
   const page = await send("/", { phone: true });
@@ -80,6 +83,7 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
   assert.equal((await send("/api/state", mobile)).json.devices, null);
   assert.equal((await send("/api/state", { phone: true })).code, 401);
   assert.equal((await send("/api/doctor", mobile)).code, 403);
+  assert.equal((await send("/api/ready", mobile)).code, 403);
   assert.equal((await send("/api/mode", { ...mobile, body: { executionMode: "agent" } })).code, 403);
   assert.equal((await send("/api/sessions/fork", { ...mobile, body: { sourceCampaignId: "missing" } })).code, 404);
   const turn = { ...mobile, body: { clientMsgId: "demo", icText: "hello" } };

@@ -983,6 +983,12 @@ async function switchActiveRpCampaign(targetId) {
 }
 
 async function handleApiRequest(req, res, pathname, urlObj) {
+  if (req.method === "GET" && pathname === "/api/ready") {
+    if (!isLoopbackRequest(req)) return sendJson(res, 403, { ok: false, error: "仅电脑本机可检查服务就绪状态" });
+    res.setHeader("X-Gravity-Tavern", "ready");
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (req.method === "GET" && pathname === "/api/state") {
     const clientSig = urlObj?.searchParams?.get("sig") || "";
     const state = await collectWorkspaceState(req);
@@ -2663,7 +2669,7 @@ function printStartupBanner(selectedIndex = 0) {
       console.log(`  💡 若未开热点改用 Wi-Fi，可输入编号 (1~${urls.length}) 回车切换二维码`);
     }
   } else {
-    console.log("  暂未检测到局域网/热点 IPv4 地址，请先开启电脑移动热点。");
+    console.log("  本机可直接使用。手机接入可连接同一局域网或电脑热点，输入 qr 回车刷新。");
   }
   console.log("------------------------------------------------------");
   if (agyCaps.available) {

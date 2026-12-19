@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import net from "node:net";
-import os from "node:os";
+import { networkUrls } from "./lan.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveAgyBinary } from "./agy.mjs";
@@ -16,22 +16,7 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "..");
 
 export function getLanUrls(port = 3210) {
-  const nets = os.networkInterfaces();
-  const urls = [];
-  for (const [iface, addrs] of Object.entries(nets)) {
-    if (!addrs) continue;
-    for (const addr of addrs) {
-      if (addr.family !== "IPv4" || addr.internal) continue;
-      urls.push({
-        iface,
-        ip: addr.address,
-        url: `http://${addr.address}:${port}`,
-        isHotspot: addr.address.startsWith("192.168.137."),
-      });
-    }
-  }
-  urls.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot));
-  return urls;
+  return networkUrls(port, process.env.HOST || "0.0.0.0");
 }
 
 export function checkPortFree(port = 3210) {

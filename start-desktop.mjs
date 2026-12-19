@@ -3,7 +3,6 @@ import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { runDoctorChecks } from "./web/doctor.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3210);
@@ -12,9 +11,9 @@ const NO_BROWSER = process.argv.includes("--no-browser");
 
 function pingLocalServer(port) {
   return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}/api/qr`, { timeout: 1200 }, (res) => {
+    const req = http.get(`http://127.0.0.1:${port}/api/ready`, { timeout: 1200 }, (res) => {
       res.resume();
-      resolve(res.statusCode === 200);
+      resolve(res.statusCode === 200 && res.headers["x-gravity-tavern"] === "ready");
     });
     req.on("error", () => resolve(false));
     req.on("timeout", () => {
@@ -80,13 +79,7 @@ function openTavernWindow(url) {
 }
 
 async function main() {
-  const doc = await runDoctorChecks({ port: PORT, skipPortCheck: true });
-  if (!doc.agy?.ok) {
-    console.log("\n[提示] 暂未在 PATH 中找到 agy CLI，稍后可在网页右上角[控制台]查看安装指引。");
-  } else if (!doc.auth?.ok) {
-    console.log("\n[提示] 检测到 agy CLI 尚未登录，请先在新终端运行 `agy` 完成一次登录。");
-  }
-
+  // Local reading and setup must work without a LAN adapter or a responsive CLI.
   const alreadyUp = await pingLocalServer(PORT);
   if (alreadyUp) {
     console.log(`Local-RP 已在运行: ${LOCAL_URL}，正在为你打开独立窗口…`);
@@ -111,6 +104,8 @@ async function main() {
   const ready = await waitForServer(PORT, 12000);
   if (ready) {
     openTavernWindow(LOCAL_URL);
+  } else {
+    console.log("本机服务尚未就绪，请检查端口或稍后打开 " + LOCAL_URL);
   }
 
   child.on("exit", (code) => {

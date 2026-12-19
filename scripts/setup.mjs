@@ -166,7 +166,7 @@ async function promptInteractiveCliAuth(doctor) {
       }
     }
     const postCheck = await runDoctorChecks({ skipPortCheck: true });
-    if (postCheck.agy?.ok && !postCheck.auth?.ok) {
+    if (postCheck.agy?.ok && postCheck.authStatus === "required") {
       const ans = await rl.question("\n[?] 检测到 agy CLI 尚未登录 Google 账号，是否现在在当前窗口运行 `agy` 完成授权登录？(Y/n): ");
       if (!ans.trim() || /^y(es)?$/i.test(ans.trim())) {
         spawnSync(postCheck.agy.bin, [], { stdio: "inherit" });
@@ -222,12 +222,13 @@ async function main() {
   }
 
   let doc = await runDoctorChecks({ skipPortCheck: true });
-  if (!doc.agy?.ok || !doc.auth?.ok) {
+  if (!doc.agy?.ok || doc.authStatus === "required") {
     await promptInteractiveCliAuth(doc);
     doc = await runDoctorChecks({ skipPortCheck: true });
   }
 
-  console.log(`[4/4] 环境体检完成: Node ${doc.node.version} | agy=${doc.agy.ok ? "已安装" : "未安装"} | 登录=${doc.auth.ok ? "已授权" : "待登录"}`);
+  const login = doc.authStatus === "verified" ? "已授权" : doc.authStatus === "required" ? "待登录" : "暂未确认，可先打开本机酒馆";
+  console.log(`[4/4] 环境体检完成: Node ${doc.node.version} | agy=${doc.agy.ok ? "已安装" : "未安装"} | 登录=${login}`);
   console.log("======================================================");
 
   if (!args.noLaunch) {

@@ -1,6 +1,10 @@
 import os from "node:os";
 
-export function networkUrls(port, host, nets = os.networkInterfaces()) {
+export function networkUrls(port, host, nets) {
+  if (!nets) {
+    try { nets = os.networkInterfaces(); }
+    catch (_err) { return []; }
+  }
   const urls = [];
   for (const [iface, addresses] of Object.entries(nets)) {
     for (const { family, internal, address: ip } of addresses || []) {
