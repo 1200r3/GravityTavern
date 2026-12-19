@@ -1,25 +1,66 @@
-import { escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.2";
-import { SUPPORTED_LANGS, detectDefaultLang, t, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.2";
+import { escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.3";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.3";
+
+function svgIcon(id, extraClass) {
+  return `<svg class="icon${extraClass ? ` ${extraClass}` : ""}" aria-hidden="true"><use href="#${id}"/></svg>`;
+}
+
+function lsGet(key, fallback) {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v == null ? fallback : v;
+  } catch (err) {
+    return fallback;
+  }
+}
+
+function lsSet(key, value) {
+  try {
+    if (value == null || value === "") window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch (err) {
+    /* storage unavailable */
+  }
+}
 
 const el = {
+  appShell: document.getElementById("appShell"),
   topMeta: document.getElementById("topMeta"),
   turnBadge: document.getElementById("turnBadge"),
   locationText: document.getElementById("locationText"),
   timeText: document.getElementById("timeText"),
   homeBtn: document.getElementById("homeBtn"),
-  langCycleBtn: document.getElementById("langCycleBtn"),
-  skinCycleBtn: document.getElementById("skinCycleBtn"),
-  skinLabel: document.getElementById("skinLabel"),
-  viewModeBtn: document.getElementById("viewModeBtn"),
-  viewModeLabel: document.getElementById("viewModeLabel"),
-  themeBtn: document.getElementById("themeBtn"),
-  drawerBtn: document.getElementById("drawerBtn"),
+  menuBtn: document.getElementById("menuBtn"),
+  sideRail: document.getElementById("sideRail"),
+  railScrim: document.getElementById("railScrim"),
+  railCloseBtn: document.getElementById("railCloseBtn"),
+  railCampaignList: document.getElementById("railCampaignList"),
+  railChatList: document.getElementById("railChatList"),
+  railVersion: document.getElementById("railVersion"),
+  railConnectCard: document.getElementById("railConnectCard"),
+  connectBtn: document.getElementById("connectBtn"),
+  connectDot: document.getElementById("connectDot"),
+  settingsBtn: document.getElementById("settingsBtn"),
+  settingsMenu: document.getElementById("settingsMenu"),
+  settingsScrim: document.getElementById("settingsScrim"),
+  closeSettingsBtn: document.getElementById("closeSettingsBtn"),
+  connectModalBackdrop: document.getElementById("connectModalBackdrop"),
+  connectModalBody: document.getElementById("connectModalBody"),
+  closeConnectModalBtn: document.getElementById("closeConnectModalBtn"),
   pendingBadgeDot: document.getElementById("pendingBadgeDot"),
   lanPendingBanner: document.getElementById("lanPendingBanner"),
-  channelSelect: document.getElementById("channelSelect"),
   quickNewSaveBtn: document.getElementById("quickNewSaveBtn"),
   manageSessionsBtn: document.getElementById("manageSessionsBtn"),
   modelSelect: document.getElementById("modelSelect"),
+  modelNote: document.getElementById("modelNote"),
+  composerWrap: document.getElementById("composerWrap"),
+  composerHint: document.getElementById("composerHint"),
+  quickMoreBtn: document.getElementById("quickMoreBtn"),
+  quickMorePanel: document.getElementById("quickMorePanel"),
+  lengthModeLabel: document.getElementById("lengthModeLabel"),
+  execModeLabel: document.getElementById("execModeLabel"),
+  statusShortcutLabel: document.getElementById("statusShortcutLabel"),
+  diceBtnLabel: document.getElementById("diceBtnLabel"),
   storyViewport: document.getElementById("storyViewport"),
   storyContainer: document.getElementById("storyContainer"),
   turnJumpPanel: document.getElementById("turnJumpPanel"),
@@ -70,11 +111,11 @@ const el = {
 
 const appState = {
   data: null,
-  viewMode: localStorage.getItem("rp_view_mode") || "chat", // "chat" | "latest"
-  visual: localStorage.getItem("rp_visual") || "study", // "study" | "vn" | "dossier"
+  viewMode: lsGet("rp_view_mode", "chat"), // "chat" | "latest"
+  visual: lsGet("rp_visual", "study"), // "study" | "vn" | "dossier"
   lang: detectDefaultLang(),
   activeTab: "sessions",
-  activeChannel: localStorage.getItem("rp_active_channel") || "rp:default",
+  activeChannel: lsGet("rp_active_channel", "rp:default"),
   isSending: false,
   pendingIcText: "",
   pollTimer: null,
@@ -87,6 +128,11 @@ const appState = {
   renderedFavEntries: [],
   bmModalCtx: null,
   dismissedPendingIds: new Set(),
+  modelSource: null,
+  lastAttempt: null,
+  qr: { loading: false, data: null, error: null, status: 0 },
+  overlayReturnFocus: null,
+  draftChannel: null,
 };
 
 function showToast(msg) {
@@ -97,101 +143,386 @@ function showToast(msg) {
 }
 
 async function apiPost(url, payload) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload || {}),
-  });
-  const json = await res.json();
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+  } catch (netErr) {
+    const err = new Error(t("toastNetLost"));
+    err.network = true;
+    throw err;
+  }
+  let json = {};
+  try {
+    json = await res.json();
+  } catch (parseErr) {
+    json = { ok: false, error: `HTTP ${res.status}` };
+  }
   if (!res.ok || !json.ok) {
-    throw new Error(json.error || "请求失败");
+    const err = new Error(json.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.body = json;
+    throw err;
   }
   return json;
 }
 
+function markPressed(selector, attr, value) {
+  document.querySelectorAll(selector).forEach((b) => {
+    b.setAttribute("aria-pressed", b.getAttribute(attr) === value ? "true" : "false");
+  });
+}
+
 function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("rp_theme", theme);
-  if (el.themeBtn) el.themeBtn.textContent = theme === "dark" ? "☀️" : "🌙";
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  lsSet("rp_theme", next);
+  markPressed("[data-set-theme]", "data-set-theme", next);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#141318" : "#f6f3ed");
+  if (metaTheme) {
+    const bg = window.getComputedStyle(document.body).getPropertyValue("background-color");
+    metaTheme.setAttribute("content", bg || (next === "dark" ? "#121117" : "#f6f2ea"));
+  }
 }
 
 const VISUAL_SKINS = [
-  { id: "study", i18nKey: "skinStudy", name: "书房阅读" },
-  { id: "vn", i18nKey: "skinVn", name: "轻视觉小说" },
-  { id: "dossier", i18nKey: "skinDossier", name: "TRPG 卷宗" },
+  { id: "study", i18nKey: "skinStudy" },
+  { id: "vn", i18nKey: "skinVn" },
+  { id: "dossier", i18nKey: "skinDossier" },
 ];
 
 function applyVisual(skin) {
   const valid = VISUAL_SKINS.some((s) => s.id === skin) ? skin : "study";
   appState.visual = valid;
   document.documentElement.setAttribute("data-visual", valid);
-  localStorage.setItem("rp_visual", valid);
-  const found = VISUAL_SKINS.find((s) => s.id === valid);
-  if (el.skinLabel && found) el.skinLabel.textContent = t(found.i18nKey, appState.lang);
+  lsSet("rp_visual", valid);
+  markPressed("[data-set-skin]", "data-set-skin", valid);
+  applyTheme(document.documentElement.getAttribute("data-theme"));
 }
 
 function applyLang(langId) {
   const found = SUPPORTED_LANGS.find((l) => l.id === langId) || SUPPORTED_LANGS[0];
   appState.lang = found.id;
   applyStaticI18n(found.id);
-  if (el.langCycleBtn) el.langCycleBtn.textContent = `🌐 ${found.label}`;
-  applyVisual(appState.visual);
-  if (el.viewModeLabel) {
-    el.viewModeLabel.textContent = appState.viewMode === "chat" ? t("viewChat", found.id) : t("viewLatest", found.id);
+  markPressed("[data-set-lang]", "data-set-lang", found.id);
+  markPressed("[data-set-view]", "data-set-view", appState.viewMode);
+  renderComposerHint();
+}
+
+function setViewMode(mode) {
+  appState.viewMode = mode === "latest" ? "latest" : "chat";
+  lsSet("rp_view_mode", appState.viewMode);
+  markPressed("[data-set-view]", "data-set-view", appState.viewMode);
+  if (appState.data) {
+    renderHeader(appState.data);
+    renderStory(appState.data);
+    scrollToBottom();
   }
+}
+
+/* ---------- DIY 阅读与背景（仅保存在本机浏览器） ---------- */
+const READING_DEFAULTS = { fontScale: 100, lh: "normal", font: "auto", measure: "normal", bg: "default", bgDim: 55 };
+let readingPrefs = (function loadReadingPrefs() {
+  let saved = null;
+  try { saved = JSON.parse(lsGet("rp_reading", "null")); } catch (err) { saved = null; }
+  return Object.assign({}, READING_DEFAULTS, saved || {});
+})();
+let sessionBgImage = "";
+
+function currentBgImage() {
+  return sessionBgImage || lsGet("rp_bg_img", "");
+}
+
+function applyReadingPrefs() {
+  const p = readingPrefs;
+  const root = document.documentElement;
+  const scale = Math.min(140, Math.max(85, Number(p.fontScale) || 100));
+  root.style.setProperty("--prose-scale", String(scale / 100));
+  root.style.setProperty("--lh-scale", p.lh === "tight" ? "0.9" : p.lh === "loose" ? "1.12" : "1");
+  root.setAttribute("data-font", p.font === "serif" || p.font === "sans" ? p.font : "auto");
+  root.setAttribute("data-measure", p.measure === "narrow" || p.measure === "wide" ? p.measure : "normal");
+  const img = currentBgImage();
+  const bg = p.bg === "image" && !img ? "default" : p.bg;
+  root.setAttribute("data-bg", bg || "default");
+  root.style.setProperty("--bg-dim", String(Math.min(90, Math.max(0, Number(p.bgDim) || 0)) / 100));
+  if (bg === "image" && img) root.style.setProperty("--bg-img", `url("${img}")`);
+  else root.style.removeProperty("--bg-img");
+  const range = document.getElementById("fontScaleRange");
+  const out = document.getElementById("fontScaleValue");
+  if (range) range.value = String(scale);
+  if (out) out.textContent = `${scale}%`;
+  const dim = document.getElementById("bgDimRange");
+  const dimOut = document.getElementById("bgDimValue");
+  if (dim) dim.value = String(p.bgDim);
+  if (dimOut) dimOut.textContent = `${p.bgDim}%`;
+  const imgRow = document.getElementById("bgImageRow");
+  if (imgRow) imgRow.classList.toggle("hidden", !(bg === "image" && img));
+  const sw = document.getElementById("bgImageSwatch");
+  if (sw) sw.style.backgroundImage = img ? `url("${img}")` : "";
+  markPressed("[data-set-lh]", "data-set-lh", p.lh);
+  markPressed("[data-set-font]", "data-set-font", p.font);
+  markPressed("[data-set-measure]", "data-set-measure", p.measure);
+  markPressed(".bg-swatch[data-set-bg]", "data-set-bg", bg);
+  const imgLabel = document.querySelector('label.bg-swatch[for="bgFileInput"]');
+  if (imgLabel) imgLabel.setAttribute("aria-pressed", bg === "image" ? "true" : "false");
+}
+
+function saveReadingPrefs(patch) {
+  readingPrefs = Object.assign({}, readingPrefs, patch || {});
+  lsSet("rp_reading", JSON.stringify(readingPrefs));
+  applyReadingPrefs();
+}
+
+function loadBgImageFile(file) {
+  if (!file || !/^image\//.test(file.type || "")) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxSide = 1600;
+      const ratio = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round((img.width || 1) * ratio));
+      const h = Math.max(1, Math.round((img.height || 1) * ratio));
+      let url = String(reader.result);
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+        url = canvas.toDataURL("image/jpeg", 0.82);
+        if (url.length > 1800000) url = canvas.toDataURL("image/jpeg", 0.6);
+      } catch (err) {
+        url = String(reader.result);
+      }
+      lsSet("rp_bg_img", url);
+      if (lsGet("rp_bg_img", "") !== url) {
+        sessionBgImage = url;
+        showToast(t("bgTooBig"));
+      } else {
+        sessionBgImage = "";
+      }
+      saveReadingPrefs({ bg: "image" });
+    };
+    img.src = String(reader.result);
+  };
+  reader.readAsDataURL(file);
+}
+
+function isTouchFirst() {
+  return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+}
+
+function renderComposerHint() {
+  if (!el.composerHint) return;
+  if (isTouchFirst()) {
+    el.composerHint.textContent = "";
+    return;
+  }
+  const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || "");
+  el.composerHint.innerHTML = escapeHtml(tr("composerHintDesktop", { k: "@@K@@" }))
+    .replace("@@K@@", `<kbd>${isMac ? "⌘" : "Ctrl"}</kbd> + <kbd>Enter</kbd>`);
+}
+
+/* ---------- 通用浮层：Esc 关闭、焦点回到触发按钮 ---------- */
+const OVERLAYS = [];
+
+function focusFirstIn(container) {
+  if (!container) return;
+  const target = container.querySelector("[autofocus], button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])");
+  if (target && typeof target.focus === "function") {
+    try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+  }
+}
+
+function showOverlay(node, opts) {
+  if (!node) return;
+  const o = opts || {};
+  const already = OVERLAYS.indexOf(node) >= 0;
+  node.classList.remove("hidden");
+  if (!already) {
+    OVERLAYS.push(node);
+    node.__returnFocus = document.activeElement;
+  }
+  if (o.focus !== false) setTimeout(() => focusFirstIn(o.focusWithin || node), 30);
+}
+
+function hideOverlay(node) {
+  if (!node || node.classList.contains("hidden")) return;
+  node.classList.add("hidden");
+  const idx = OVERLAYS.indexOf(node);
+  if (idx >= 0) OVERLAYS.splice(idx, 1);
+  const back = node.__returnFocus;
+  node.__returnFocus = null;
+  if (back && typeof back.focus === "function" && document.contains(back)) {
+    try { back.focus({ preventScroll: true }); } catch (err) { back.focus(); }
+  }
+}
+
+function closeTopOverlay() {
+  if (document.body.classList.contains("rail-open") && !OVERLAYS.length) {
+    closeRail();
+    return true;
+  }
+  const top = OVERLAYS[OVERLAYS.length - 1];
+  if (!top) return false;
+  if (top === el.settingsMenu) closeSettings();
+  else if (top === el.lanAuthModalBackdrop) dismissLanModal();
+  else hideOverlay(top);
+  return true;
+}
+
+function openRail() {
+  document.body.classList.add("rail-open");
+  if (el.railScrim) el.railScrim.classList.remove("hidden");
+  if (el.menuBtn) el.menuBtn.setAttribute("aria-expanded", "true");
+  el.sideRail.__returnFocus = document.activeElement;
+  setTimeout(() => focusFirstIn(el.sideRail.querySelector(".rail-body") || el.sideRail), 40);
+}
+
+function closeRail() {
+  if (!document.body.classList.contains("rail-open")) return;
+  document.body.classList.remove("rail-open");
+  if (el.railScrim) el.railScrim.classList.add("hidden");
+  if (el.menuBtn) el.menuBtn.setAttribute("aria-expanded", "false");
+  const back = el.sideRail.__returnFocus;
+  if (back && typeof back.focus === "function" && document.contains(back)) back.focus();
+}
+
+function isDesktopRail() {
+  return Boolean(window.matchMedia && window.matchMedia("(min-width: 1100px)").matches);
+}
+
+function openSettings() {
+  markPressed("[data-set-theme]", "data-set-theme", document.documentElement.getAttribute("data-theme"));
+  markPressed("[data-set-skin]", "data-set-skin", appState.visual);
+  markPressed("[data-set-lang]", "data-set-lang", appState.lang);
+  markPressed("[data-set-view]", "data-set-view", appState.viewMode);
+  showOverlay(el.settingsMenu);
+  if (el.settingsScrim) el.settingsScrim.classList.remove("hidden");
+  if (el.settingsBtn) el.settingsBtn.setAttribute("aria-expanded", "true");
+}
+
+function closeSettings() {
+  if (el.settingsScrim) el.settingsScrim.classList.add("hidden");
+  if (el.settingsBtn) el.settingsBtn.setAttribute("aria-expanded", "false");
+  hideOverlay(el.settingsMenu);
+}
+
+/* ---------- 草稿：按会话隔离，只在服务端受理后清除 ---------- */
+function draftKey(channel) {
+  return `rp_draft:${channel || appState.activeChannel || "rp:default"}`;
+}
+
+function saveDraftNow() {
+  const ch = appState.draftChannel || appState.activeChannel;
+  if (!ch) return;
+  const ic = el.icInput ? el.icInput.value : "";
+  const ooc = el.oocInput ? el.oocInput.value : "";
+  lsSet(draftKey(ch), ic || ooc ? JSON.stringify({ ic, ooc, ts: Date.now() }) : "");
+}
+
+function restoreDraft(channel) {
+  appState.draftChannel = channel;
+  let draft = null;
+  try {
+    draft = JSON.parse(lsGet(draftKey(channel), "null"));
+  } catch (err) {
+    draft = null;
+  }
+  if (el.icInput) el.icInput.value = draft && draft.ic ? draft.ic : "";
+  if (el.oocInput) el.oocInput.value = draft && draft.ooc ? draft.ooc : "";
+  if (draft && draft.ooc && el.oocPanel) {
+    el.oocPanel.classList.remove("hidden");
+    if (el.toggleOocBtn) el.toggleOocBtn.setAttribute("aria-expanded", "true");
+  }
+  autoResizeTextarea();
+}
+
+function clearDraft(channel) {
+  lsSet(draftKey(channel), "");
+}
+
+function pendingCardHtml(p, attrPrefix) {
+  const reqNo = p.number != null ? `<span class="module-tag">${escapeHtml(tr("cpReqNo", { n: p.number }))}</span>` : "";
+  const code = p.pairCode
+    ? `<div class="pair-code"><b>${escapeHtml(p.pairCode)}</b><small>${escapeHtml(t("cpPairCode"))}</small></div>`
+    : "";
+  return `
+    <div class="pair-card">
+      <div class="pair-top">
+        <div class="pair-who">
+          ${svgIcon("i-phone")}
+          <div><strong>${escapeHtml(p.name || t("unknown"))} ${reqNo}</strong><span>${escapeHtml(p.ip || "")}${p.createdAt ? ` · ${escapeHtml(relTime(p.createdAt))}` : ""}</span></div>
+        </div>
+        ${code}
+      </div>
+      <div class="pair-hint">${escapeHtml(t("cpPairHint"))}</div>
+      <div class="pair-actions">
+        <button class="btn-xs solid" type="button" data-${attrPrefix}-perm="${escapeHtml(p.id)}">${svgIcon("i-check")}${escapeHtml(t("cpAllowAlways"))}</button>
+        <button class="btn-xs" type="button" data-${attrPrefix}-once="${escapeHtml(p.id)}">${escapeHtml(t("cpAllowOnce"))}</button>
+        <button class="btn-xs danger" type="button" data-${attrPrefix}-deny="${escapeHtml(p.id)}">${escapeHtml(t("cpDeny"))}</button>
+      </div>
+    </div>`;
+}
+
+async function runDeviceDecision(url, payload) {
+  try {
+    const json = await apiPost(url, payload);
+    appState.data = Object.assign({}, appState.data || {}, json);
+    appState.lastSignature = _oc(json.server, (s) => s.stateTag) || appState.lastSignature;
+    renderHeader(appState.data);
+    if (el.connectModalBackdrop && !el.connectModalBackdrop.classList.contains("hidden")) renderConnectPanel();
+    if (!el.sheetBackdrop.classList.contains("hidden")) drawer.render(appState.activeTab);
+    if (json.message) showToast(json.message);
+  } catch (err) {
+    showToast(err.message);
+    refreshState(false).catch(() => {});
+  }
+}
+
+function bindDeviceButtons(root, attrPrefix) {
+  if (!root) return;
+  root.querySelectorAll(`[data-${attrPrefix}-perm]`).forEach((b) => {
+    b.addEventListener("click", () => runDeviceDecision("/api/devices/approve", { id: b.getAttribute(`data-${attrPrefix}-perm`), permanent: true }));
+  });
+  root.querySelectorAll(`[data-${attrPrefix}-once]`).forEach((b) => {
+    b.addEventListener("click", () => runDeviceDecision("/api/devices/approve", { id: b.getAttribute(`data-${attrPrefix}-once`), permanent: false }));
+  });
+  root.querySelectorAll(`[data-${attrPrefix}-deny]`).forEach((b) => {
+    b.addEventListener("click", () => runDeviceDecision("/api/devices/deny", { id: b.getAttribute(`data-${attrPrefix}-deny`) }));
+  });
 }
 
 function openLanAuthModal(pendingList) {
   if (!el.lanAuthModalBackdrop || !el.lanAuthModalBody || !_oc(pendingList, (_v9) => _v9.length)) return;
-  el.lanAuthModalBody.innerHTML = pendingList.map((p) => `
-    <div class="device-req-card">
-      <div style="margin-bottom:6px;">
-        <strong>📱 ${escapeHtml(p.name)}</strong>
-        <div class="info-sub" style="margin:2px 0 0;">来源 IP：${escapeHtml(p.ip)} · 首次扫码/访问请求接入</div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-        <button class="btn-xs accent" type="button" data-modal-perm="${escapeHtml(p.id)}">⭐ 永久授权此设备</button>
-        <button class="btn-xs" type="button" data-modal-once="${escapeHtml(p.id)}">仅本次允许</button>
-        <button class="btn-xs danger" type="button" data-modal-deny="${escapeHtml(p.id)}">拒绝</button>
-      </div>
-    </div>
-  `).join("");
-  el.lanAuthModalBackdrop.classList.remove("hidden");
+  el.lanAuthModalBody.innerHTML = pendingList.map((p) => pendingCardHtml(p, "modal")).join("")
+    + `<div class="info-sub" style="margin:4px 0 0;">${escapeHtml(t("cpTrustNote"))}</div>`;
+  bindDeviceButtons(el.lanAuthModalBody, "modal");
+  showOverlay(el.lanAuthModalBackdrop, { focusWithin: el.lanAuthModalBody });
+}
 
-  const runDecision = async (url, payload) => {
-    try {
-      const json = await apiPost(url, payload);
-      appState.data = json;
-      if ((_oc(json.devices, (_v10) => _v10.pending) || []).length === 0) {
-        el.lanAuthModalBackdrop.classList.add("hidden");
-      }
-      renderHeader(json);
-      showToast(json.message);
-    } catch (err) { showToast(err.message); }
-  };
+function dismissLanModal() {
+  hideOverlay(el.lanAuthModalBackdrop);
+  const pending = _oc(appState.data, (_v233) => _oc(_v233.devices, (_v234) => _v234.pending)) || [];
+  for (const p of pending) appState.dismissedPendingIds.add(p.id);
+  if (appState.data) renderLanBanner(appState.data);
+}
 
-  el.lanAuthModalBody.querySelectorAll("[data-modal-perm]").forEach((b) => {
-    b.addEventListener("click", () => runDecision("/api/devices/approve", { id: b.dataset.modalPerm, permanent: true }));
-  });
-  el.lanAuthModalBody.querySelectorAll("[data-modal-once]").forEach((b) => {
-    b.addEventListener("click", () => runDecision("/api/devices/approve", { id: b.dataset.modalOnce, permanent: false }));
-  });
-  el.lanAuthModalBody.querySelectorAll("[data-modal-deny]").forEach((b) => {
-    b.addEventListener("click", () => runDecision("/api/devices/deny", { id: b.dataset.modalDeny }));
-  });
+function getPendingDevices(data) {
+  return _oc(data, (d) => _oc(d.server, (s) => s.isLocalAdmin)) && Array.isArray(_oc(data, (d) => _oc(d.devices, (v) => v.pending)))
+    ? data.devices.pending
+    : [];
 }
 
 function renderLanBanner(data) {
-  const pending = _oc(data, (_v11) => _oc(_v11.server, (_v12) => _v12.isLocalAdmin)) && Array.isArray(_oc(data, (_v13) => _oc(_v13.devices, (_v14) => _v14.pending)))
-    ? data.devices.pending
-    : [];
-  if (el.pendingBadgeDot) {
-    el.pendingBadgeDot.classList.toggle("hidden", pending.length === 0);
-  }
+  const pending = getPendingDevices(data);
+  if (el.pendingBadgeDot) el.pendingBadgeDot.classList.toggle("hidden", pending.length === 0);
+  renderConnectEntry(data);
   if (pending.length === 0) {
-    _oc(el.lanAuthModalBackdrop, (_v15) => _v15.classList.add("hidden"));
+    if (el.lanAuthModalBackdrop && !el.lanAuthModalBackdrop.classList.contains("hidden")) hideOverlay(el.lanAuthModalBackdrop);
     if (el.lanPendingBanner) {
       el.lanPendingBanner.classList.add("hidden");
       el.lanPendingBanner.innerHTML = "";
@@ -199,52 +530,191 @@ function renderLanBanner(data) {
     return;
   }
 
-  // Auto-open or live-refresh centered Desktop Authorization Window for pending requests
+  const connectOpen = el.connectModalBackdrop && !el.connectModalBackdrop.classList.contains("hidden");
   const hasNewPending = pending.some((p) => !appState.dismissedPendingIds.has(p.id));
   const modalOpen = el.lanAuthModalBackdrop && !el.lanAuthModalBackdrop.classList.contains("hidden");
-  if (hasNewPending || modalOpen) {
-    openLanAuthModal(pending);
-  }
+  if (!connectOpen && (hasNewPending || modalOpen)) openLanAuthModal(pending);
 
   if (!el.lanPendingBanner) return;
   const isModalNowOpen = el.lanAuthModalBackdrop && !el.lanAuthModalBackdrop.classList.contains("hidden");
-  if (isModalNowOpen) {
-    // Avoid duplicating the modal & top banner at the same time
+  if (isModalNowOpen || connectOpen) {
     el.lanPendingBanner.classList.add("hidden");
     return;
   }
   const first = pending[0];
   el.lanPendingBanner.innerHTML = `
-    <div>
-      <strong>📱 新设备请求连入酒馆：</strong>
-      <span>${escapeHtml(first.name)} (${escapeHtml(first.ip)})</span>
-      ${pending.length > 1 ? `<span style="opacity:0.75;">等 ${pending.length} 台</span>` : ""}
-    </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button class="btn-xs accent" type="button" id="reopenAuthModalBtn">🔐 在窗口授权</button>
-      <button class="btn-xs" type="button" data-banner-perm="${escapeHtml(first.id)}">⭐ 永久授权</button>
-      <button class="btn-xs danger" type="button" data-banner-deny="${escapeHtml(first.id)}">拒绝</button>
-    </div>
+    <div class="lab-text">${svgIcon("i-shield")}<span><strong>${escapeHtml(tr("pendingBanner", { name: first.name }))}</strong>${first.pairCode ? ` · ${escapeHtml(t("cpPairCode"))} <b>${escapeHtml(first.pairCode)}</b>` : ""}${pending.length > 1 ? ` · ${escapeHtml(tr("pendingMore", { n: pending.length - 1 }))}` : ""}</span></div>
+    <div class="lab-actions"><button class="btn-xs solid" type="button" id="reopenAuthModalBtn">${escapeHtml(t("pendingOpen"))}</button></div>
   `;
   el.lanPendingBanner.classList.remove("hidden");
+  _oc(document.getElementById("reopenAuthModalBtn"), (b) => b.addEventListener("click", () => openLanAuthModal(getPendingDevices(appState.data))));
+}
 
-  _oc(document.getElementById("reopenAuthModalBtn"), (_v16) => _v16.addEventListener("click", () => openLanAuthModal(pending)));
-  _oc(el.lanPendingBanner.querySelector("[data-banner-perm]"), (_v17) => _v17.addEventListener("click", async (e) => {
-    try {
-      const json = await apiPost("/api/devices/approve", { id: e.currentTarget.dataset.bannerPerm, permanent: true });
-      appState.data = json;
-      renderHeader(json);
-      showToast(json.message);
-    } catch (err) { showToast(err.message); }
+/* ---------- 连接手机：入口、面板、二维码 ---------- */
+function renderConnectEntry(data) {
+  const isAdmin = Boolean(_oc(data, (d) => _oc(d.server, (s) => s.isLocalAdmin)));
+  const pending = getPendingDevices(data);
+  const authorized = isAdmin ? (_oc(data.devices, (d) => d.authorized) || []) : [];
+  if (el.connectBtn) el.connectBtn.classList.toggle("hidden", !isAdmin);
+  if (el.connectDot) {
+    el.connectDot.classList.toggle("is-wait", pending.length > 0);
+    el.connectDot.classList.toggle("is-on", pending.length === 0 && authorized.length > 0);
+  }
+  if (!el.railConnectCard) return;
+  if (!isAdmin) {
+    el.railConnectCard.innerHTML = `<div class="connect-card" style="cursor:default;"><span class="cc-icon">${svgIcon("i-wifi")}</span><span class="cc-text"><strong>${escapeHtml(t("remoteConn"))}</strong><span>${escapeHtml(location.host)}</span></span></div>`;
+    return;
+  }
+  const sub = pending.length ? tr("rcPending", { n: pending.length }) : tr("rcIdle", { n: authorized.length });
+  el.railConnectCard.innerHTML = `
+    <button class="connect-card" type="button" id="railConnectBtn">
+      <span class="cc-icon">${svgIcon("i-qr")}</span>
+      <span class="cc-text"><strong>${escapeHtml(t("connectPhone"))}</strong><span>${escapeHtml(sub)}</span></span>
+      ${pending.length ? '<span class="status-dot is-wait" style="position:static;box-shadow:none;"></span>' : svgIcon("i-chev-right")}
+    </button>`;
+  _oc(document.getElementById("railConnectBtn"), (b) => b.addEventListener("click", () => {
+    if (!isDesktopRail()) closeRail();
+    openConnectPanel();
   }));
-  _oc(el.lanPendingBanner.querySelector("[data-banner-deny]"), (_v18) => _v18.addEventListener("click", async (e) => {
-    try {
-      const json = await apiPost("/api/devices/deny", { id: e.currentTarget.dataset.bannerDeny });
-      appState.data = json;
-      renderHeader(json);
-      showToast(json.message);
-    } catch (err) { showToast(err.message); }
+}
+
+async function fetchQr() {
+  appState.qr.loading = true;
+  appState.qr.error = null;
+  renderConnectPanel();
+  try {
+    const res = await fetch("/api/qr", { cache: "no-store" });
+    let json = {};
+    try { json = await res.json(); } catch (err) { json = { ok: false }; }
+    appState.qr.status = res.status;
+    if (res.ok && json.ok) {
+      appState.qr.data = json;
+    } else {
+      appState.qr.data = null;
+      appState.qr.error = json.error || `HTTP ${res.status}`;
+    }
+  } catch (err) {
+    appState.qr.status = 0;
+    appState.qr.data = null;
+    appState.qr.error = err.message || "network";
+  } finally {
+    appState.qr.loading = false;
+    renderConnectPanel();
+  }
+}
+
+function copyText(text) {
+  const done = () => showToast(t("cpCopied"));
+  const fallback = () => {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    document.body.removeChild(ta);
+    showToast(ok ? t("cpCopied") : t("cpCopyFail"));
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, fallback);
+  } else {
+    fallback();
+  }
+}
+
+function renderConnectPanel() {
+  if (!el.connectModalBody) return;
+  const data = appState.data || {};
+  const qr = appState.qr;
+  const pending = getPendingDevices(data);
+  const authorized = _oc(data.devices, (d) => d.authorized) || [];
+  let qrHtml = "";
+  if (qr.loading && !qr.data) {
+    qrHtml = `<div class="qr-skeleton"><span class="spinner"></span></div><div class="info-sub">${escapeHtml(t("cpLoading"))}</div>`;
+  } else if (qr.data && qr.data.svg) {
+    qrHtml = `
+      <div class="qr-svg-wrap" role="img" aria-label="QR ${escapeHtml(qr.data.primaryUrl || "")}">${qr.data.svg}</div>
+      <div class="url-copy"><code title="${escapeHtml(qr.data.primaryUrl || "")}">${escapeHtml(qr.data.primaryUrl || "")}</code>
+        <button class="btn-xs accent" type="button" data-copy-url="${escapeHtml(qr.data.primaryUrl || "")}" aria-label="${escapeHtml(t("cpCopy"))}" title="${escapeHtml(t("cpCopy"))}">${svgIcon("i-copy")}</button></div>`;
+  } else {
+    const noNet = qr.status === 503;
+    qrHtml = `
+      <div class="qr-skeleton">${svgIcon(noNet ? "i-wifi" : "i-alert")}</div>
+      <div class="notice is-warn" style="width:100%;">
+        <div class="notice-title">${svgIcon("i-alert")}${escapeHtml(noNet ? t("cpNoNet") : t("cpLoadFail"))}</div>
+        <div class="notice-body">${escapeHtml(noNet ? t("cpNoNetSub") : (qr.error || ""))}</div>
+      </div>`;
+  }
+  const urls = (_oc(qr.data, (q) => q.urls) || []).slice().sort((a, b) => Number(Boolean(b.isHotspot)) - Number(Boolean(a.isHotspot)));
+  const others = urls.filter((u) => !qr.data || u.url !== qr.data.primaryUrl);
+  const otherHtml = others.length
+    ? `<div class="section-title">${escapeHtml(t("cpOtherAddr"))}</div><div class="net-list">${others.map((u) => `
+        <div class="net-row">${svgIcon(u.isHotspot ? "i-wifi" : "i-link")}<code>${escapeHtml(u.url)}</code>${u.isHotspot ? `<span class="module-tag ok">${escapeHtml(t("cpHotspot"))}</span>` : `<span class="module-tag">${escapeHtml(u.iface || "")}</span>`}
+        <button class="btn-xs" type="button" data-copy-url="${escapeHtml(u.url)}" aria-label="${escapeHtml(t("cpCopy"))} ${escapeHtml(u.url)}">${svgIcon("i-copy")}</button></div>`).join("")}</div>`
+    : "";
+
+  const pendingHtml = pending.length
+    ? `<div class="section-title">${escapeHtml(t("cpPending"))} · ${pending.length}</div>${pending.map((p) => pendingCardHtml(p, "cp")).join("")}`
+    : "";
+  const authHtml = `<div class="section-title">${escapeHtml(t("cpAuthorized"))} · ${authorized.length}</div>${
+    authorized.length
+      ? authorized.map((d) => `
+        <div class="dev-row">
+          <div class="dev-info">${svgIcon("i-phone")}<div><strong>${escapeHtml(d.name)}</strong><span>${escapeHtml(d.ip || "")} · ${escapeHtml(d.permanent ? t("cpPermanent") : t("cpSession"))}${d.lastSeenAt ? ` · ${escapeHtml(tr("cpLastSeen", { t: relTime(d.lastSeenAt) }))}` : ""}</span></div></div>
+          <div class="dev-actions">
+            <button class="btn-xs" type="button" data-cp-rename="${escapeHtml(d.id)}" data-cp-cur="${escapeHtml(d.name)}">${escapeHtml(t("cpRename"))}</button>
+            <button class="btn-xs danger" type="button" data-cp-revoke="${escapeHtml(d.id)}" data-cp-cur="${escapeHtml(d.name)}">${escapeHtml(t("cpRevoke"))}</button>
+          </div>
+        </div>`).join("")
+      : `<div class="info-sub">${escapeHtml(t("cpNoDevices"))}</div>`
+  }`;
+
+  el.connectModalBody.innerHTML = `
+    <div class="connect-grid">
+      <div class="qr-panel">${qrHtml}
+        <button class="btn-xs" type="button" id="cpRefreshBtn">${qr.loading ? '<span class="spinner"></span>' : svgIcon("i-refresh")}${escapeHtml(t("cpRefresh"))}</button>
+      </div>
+      <div>
+        <ol class="steps">
+          <li><div>${escapeHtml(t("cpStep1"))}<span>${escapeHtml(t("cpStep1Sub"))}</span></div></li>
+          <li><div>${escapeHtml(t("cpStep2"))}<span>${escapeHtml(t("cpStep2Sub"))}</span></div></li>
+          <li><div>${escapeHtml(t("cpStep3"))}<span>${escapeHtml(t("cpStep3Sub"))}</span></div></li>
+        </ol>
+        ${otherHtml}
+        <div class="info-sub" style="margin-top:12px;">${escapeHtml(t("cpTerminalNote"))}</div>
+      </div>
+    </div>
+    ${pendingHtml}
+    ${authHtml}
+    <div class="info-sub" style="margin:12px 0 0;">${svgIcon("i-shield")} ${escapeHtml(t("cpTrustNote"))}</div>
+  `;
+  el.connectModalBody.querySelectorAll("[data-copy-url]").forEach((b) => b.addEventListener("click", () => copyText(b.getAttribute("data-copy-url"))));
+  _oc(document.getElementById("cpRefreshBtn"), (b) => b.addEventListener("click", () => fetchQr()));
+  bindDeviceButtons(el.connectModalBody, "cp");
+  el.connectModalBody.querySelectorAll("[data-cp-rename]").forEach((b) => b.addEventListener("click", () => {
+    const next = window.prompt(t("cpRenamePrompt"), b.getAttribute("data-cp-cur") || "");
+    if (!next || !next.trim()) return;
+    runDeviceDecision("/api/devices/rename", { id: b.getAttribute("data-cp-rename"), name: next.trim() });
   }));
+  el.connectModalBody.querySelectorAll("[data-cp-revoke]").forEach((b) => b.addEventListener("click", () => {
+    if (!window.confirm(tr("cpRevokeConfirm", { name: b.getAttribute("data-cp-cur") || "" }))) return;
+    runDeviceDecision("/api/devices/revoke", { id: b.getAttribute("data-cp-revoke") });
+  }));
+}
+
+function openConnectPanel() {
+  if (!_oc(appState.data, (d) => _oc(d.server, (s) => s.isLocalAdmin))) {
+    openDrawerTab("system");
+    return;
+  }
+  if (el.lanAuthModalBackdrop && !el.lanAuthModalBackdrop.classList.contains("hidden")) hideOverlay(el.lanAuthModalBackdrop);
+  renderConnectPanel();
+  showOverlay(el.connectModalBackdrop, { focusWithin: el.connectModalBody });
+  if (el.lanPendingBanner) el.lanPendingBanner.classList.add("hidden");
+  fetchQr();
 }
 
 function jumpToTurn(targetTurn) {
@@ -255,7 +725,7 @@ function jumpToTurn(targetTurn) {
 
   if (appState.viewMode !== "chat") {
     appState.viewMode = "chat";
-    localStorage.setItem("rp_view_mode", "chat");
+    lsSet("rp_view_mode", "chat");
     renderHeader(data);
     renderStory(data);
   }
@@ -351,46 +821,40 @@ function renderTurnJumpPanel(data) {
 function openHomeOverlay() {
   if (!el.homeOverlayBackdrop || !el.homeEntryGrid) return;
   const camp = getActiveCampaign(appState.data);
-  el.homeEntryGrid.innerHTML = `
-    <button class="home-entry-btn primary" type="button" id="homeContinueBtn">
-      <strong>▶ 继续当前剧情</strong>
-      <span>${escapeHtml(_oc(camp, (_v0) => _v0.title) || "当前跑团存档")} · 无缝接续上一轮现场</span>
-    </button>
-    <button class="home-entry-btn" type="button" id="homeNewSaveBtn">
-      <strong>🗂️ 会话管理 / 开新档</strong>
-      <span>切换多线存档、CoC/D&D 单人模组或新建直接对话</span>
-    </button>
-    <button class="home-entry-btn" type="button" id="homeImportBtn">
-      <strong>🎭 导入酒馆角色卡</strong>
-      <span>直接解析 SillyTavern PNG/JSON 角色卡、世界书与预设</span>
-    </button>
-    <button class="home-entry-btn" type="button" id="homeMobileBtn">
-      <strong>📱 手机扫码 / 窗口授权</strong>
-      <span>查看局域网二维码、授权手机与 CLI 环境体检</span>
-    </button>
-  `;
-  el.homeOverlayBackdrop.classList.remove("hidden");
+  const isAdmin = Boolean(_oc(appState.data, (d) => _oc(d.server, (s) => s.isLocalAdmin)));
+  const entry = (id, icon, title, sub, primary) => `
+    <button class="home-entry-btn${primary ? " primary" : ""}" type="button" id="${id}">
+      <span class="he-icon">${svgIcon(icon)}</span>
+      <span><strong>${escapeHtml(title)}</strong><span>${escapeHtml(sub)}</span></span>
+    </button>`;
+  el.homeEntryGrid.innerHTML = [
+    entry("homeContinueBtn", "i-book", t("homeContinue"), tr("homeContinueSub", { title: _oc(camp, (c) => c.title) || t("railCampaigns") }), true),
+    entry("homeNewSaveBtn", "i-folder", t("homeSessions"), t("homeSessionsSub")),
+    entry("homeImportBtn", "i-masks", t("homeImport"), t("homeImportSub")),
+    isAdmin ? entry("homeMobileBtn", "i-qr", t("homeConnect"), t("homeConnectSub")) : "",
+  ].join("");
+  showOverlay(el.homeOverlayBackdrop, { focusWithin: el.homeEntryGrid });
 
-  _oc(document.getElementById("homeContinueBtn"), (_v38) => _v38.addEventListener("click", () => {
-    el.homeOverlayBackdrop.classList.add("hidden");
-  }));
-  _oc(document.getElementById("homeNewSaveBtn"), (_v39) => _v39.addEventListener("click", () => {
-    el.homeOverlayBackdrop.classList.add("hidden");
+  _oc(document.getElementById("homeContinueBtn"), (b) => b.addEventListener("click", () => hideOverlay(el.homeOverlayBackdrop)));
+  _oc(document.getElementById("homeNewSaveBtn"), (b) => b.addEventListener("click", () => {
+    hideOverlay(el.homeOverlayBackdrop);
     openDrawerTab("sessions");
   }));
-  _oc(document.getElementById("homeImportBtn"), (_v40) => _v40.addEventListener("click", () => {
-    el.homeOverlayBackdrop.classList.add("hidden");
+  _oc(document.getElementById("homeImportBtn"), (b) => b.addEventListener("click", () => {
+    hideOverlay(el.homeOverlayBackdrop);
     openDrawerTab("chars");
   }));
-  _oc(document.getElementById("homeMobileBtn"), (_v41) => _v41.addEventListener("click", () => {
-    el.homeOverlayBackdrop.classList.add("hidden");
-    openDrawerTab("system");
+  _oc(document.getElementById("homeMobileBtn"), (b) => b.addEventListener("click", () => {
+    hideOverlay(el.homeOverlayBackdrop);
+    openConnectPanel();
   }));
 }
 
 function autoResizeTextarea() {
+  if (!el.icInput) return;
+  const maxH = Math.max(96, Math.round(window.innerHeight * 0.38));
   el.icInput.style.height = "auto";
-  el.icInput.style.height = `${Math.min(el.icInput.scrollHeight, 132)}px`;
+  el.icInput.style.height = `${Math.min(el.icInput.scrollHeight + 2, maxH)}px`;
 }
 
 function scrollToBottom() {
@@ -427,70 +891,165 @@ function getActivePc(data) {
   return pcs.find((c) => (_oc(c.frontmatter, (_v52) => _v52.system) || "narrative") === sys) || pcs[0] || null;
 }
 
+function shortModelLabel(m) {
+  if (!m) return t("modelAuto");
+  const raw = String(m.label || m.id || "");
+  return raw
+    .replace(/\s*·\s*常用推荐\s*$/, "")
+    .replace(/^Gemini 4\s+/i, "")
+    .replace(/^Gemini\s+/i, "")
+    .replace(/^Claude\s+/i, "")
+    .trim() || raw;
+}
+
+function getModelSource(data) {
+  const src = appState.modelSource || _oc(data, (d) => d.modelSource) || _oc(data, (d) => _oc(d.server, (s) => s.modelSource));
+  return src || null;
+}
+
+function renderModelNote(data) {
+  if (!el.modelNote) return;
+  const src = getModelSource(data);
+  if (src === "fallback") {
+    el.modelNote.textContent = t("modelSrcFallbackShort");
+    el.modelNote.title = t("modelSrcFallback");
+    el.modelNote.classList.remove("hidden");
+  } else {
+    el.modelNote.classList.add("hidden");
+  }
+}
+
+function railItemHtml(item, kind, isActive, meta) {
+  const icon = kind === "chat" ? "i-chat" : item.forkedFrom ? "i-branch" : "i-masks";
+  return `
+    <button class="rail-item${isActive ? " is-active" : ""}" type="button" role="listitem" data-rail-channel="${escapeHtml(item.id)}" ${isActive ? 'aria-current="true"' : ""}>
+      <span class="ri-icon">${svgIcon(icon)}</span>
+      <span class="ri-text"><span class="ri-title">${escapeHtml(item.title || item.id)}</span>${meta ? `<span class="ri-meta">${escapeHtml(meta)}</span>` : ""}</span>
+    </button>`;
+}
+
+function renderRail(data) {
+  if (!el.railCampaignList || !el.railChatList) return;
+  const camps = data.campaigns || [];
+  const chats = data.chats || [];
+  const sysName = (s) => (s === "coc7" ? "CoC 7e" : s === "dnd5e" ? "D&D 5e" : "");
+  el.railCampaignList.innerHTML = camps.map((c) => {
+    const parts = [];
+    if (sysName(c.rulesystem)) parts.push(sysName(c.rulesystem));
+    if (c.forkedFrom && c.forkedFrom.turn != null) parts.push(`${t("fork")} · T${c.forkedFrom.turn}`);
+    if (c.id === appState.activeChannel) {
+      const turn = _nn(_oc(data.dmOutput, (d) => _oc(d.frontmatter, (f) => f.turn)), () => null);
+      if (turn != null) parts.push(tr("turnN", { n: turn }));
+    }
+    return railItemHtml(c, "rp", c.id === appState.activeChannel, parts.join(" · "));
+  }).join("") || `<div class="rail-empty">—</div>`;
+  el.railChatList.innerHTML = chats.map((c) => {
+    const n = _oc(c.messages, (m) => m.length) || 0;
+    return railItemHtml(c, "chat", c.id === appState.activeChannel, n ? tr("msgCount", { n }) : "");
+  }).join("") || `<div class="rail-empty">${escapeHtml(t("railNoChats"))}</div>`;
+  const ver = _oc(data.server, (s) => s.manifestVersion || s.version);
+  if (el.railVersion) el.railVersion.textContent = `GravityTavern${ver ? ` · v${ver}` : ""}`;
+  el.sideRail.querySelectorAll("[data-rail-channel]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const next = b.getAttribute("data-rail-channel");
+      if (!isDesktopRail()) closeRail();
+      if (next && next !== appState.activeChannel) switchChannel(next);
+    });
+  });
+}
+
+function switchChannelLocal(next) {
+  if (!next) return;
+  saveDraftNow();
+  appState.activeChannel = next;
+  lsSet("rp_active_channel", next);
+  restoreDraft(next);
+}
+
+async function switchChannel(next) {
+  const prev = appState.activeChannel;
+  try {
+    const json = await apiPost("/api/channel", { channel: next });
+    switchChannelLocal(next);
+    appState.data = json;
+    appState.lastSignature = _oc(json.server, (s) => s.stateTag) || appState.lastSignature;
+    renderHeader(json);
+    renderStory(json);
+    scrollToBottom();
+  } catch (err) {
+    showToast(err.message);
+    appState.activeChannel = prev;
+    if (appState.data) renderRail(appState.data);
+  }
+}
+
 function renderSwitchers(data) {
   const camps = data.campaigns || [];
   const chats = data.chats || [];
   const validIds = new Set([...camps.map((c) => c.id), ...chats.map((c) => c.id)]);
   if (!validIds.has(appState.activeChannel)) {
-    appState.activeChannel = _oc(data.server, (_v53) => _v53.activeChannel) && validIds.has(data.server.activeChannel)
+    const fallbackCh = _oc(data.server, (_v53) => _v53.activeChannel) && validIds.has(data.server.activeChannel)
       ? data.server.activeChannel
       : (_oc(camps[0], (_v54) => _v54.id) || "rp:default");
+    switchChannelLocal(fallbackCh);
   }
+  if (appState.draftChannel !== appState.activeChannel) restoreDraft(appState.activeChannel);
 
-  const rpGroup = `<optgroup label="🎭 跑团剧情存档">${camps.map((c) => `<option value="${escapeHtml(c.id)}">🎭 ${escapeHtml(c.title)}</option>`).join("")}</optgroup>`;
-  const chatGroup = `<optgroup label="🐱 直接对话 / 建卡世界书">${chats.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.title)}</option>`).join("")}</optgroup>`;
+  renderRail(data);
 
-  el.channelSelect.innerHTML = rpGroup + chatGroup;
-  el.channelSelect.value = appState.activeChannel;
-
-  // Group models cleanly (Gemini 4 / Claude / Orchestrator)
   const models = data.models || [];
   const selectedModel = _oc(data.server, (_v55) => _v55.selectedModel) || "";
   const grouped = new Map();
   for (const m of models) {
-    const g = m.group || "其他模型";
+    const g = m.group || "Other";
     if (!grouped.has(g)) grouped.set(g, []);
     grouped.get(g).push(m);
   }
-
-  let modelHtml = '<option value="">🤖 模型：自动默认</option>';
+  let modelHtml = `<option value="">${escapeHtml(t("modelAuto"))}</option>`;
   for (const [groupName, items] of grouped.entries()) {
     modelHtml += `<optgroup label="${escapeHtml(groupName)}">${items
-      .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</option>`)
+      .map((m) => `<option value="${escapeHtml(m.id)}" title="${escapeHtml(m.label || m.id)}">${escapeHtml(shortModelLabel(m))}</option>`)
       .join("")}</optgroup>`;
   }
-  el.modelSelect.innerHTML = modelHtml;
+  if (el.modelSelect.__lastHtml !== modelHtml) {
+    el.modelSelect.innerHTML = modelHtml;
+    el.modelSelect.__lastHtml = modelHtml;
+  }
   el.modelSelect.value = selectedModel;
+  if (el.modelSelect.value !== selectedModel) el.modelSelect.value = "";
+  const curModel = models.find((m) => m.id === selectedModel);
+  const pill = el.modelSelect.closest(".model-pill");
+  if (pill) pill.title = curModel ? (curModel.label || curModel.id) : t("modelAuto");
+  renderModelNote(data);
 }
 
 function renderComposerMode(data) {
   const inRp = isRpChannel();
   document.querySelectorAll(".rp-only").forEach((n) => n.classList.toggle("hidden", !inRp));
   document.querySelectorAll(".chat-only").forEach((n) => n.classList.toggle("hidden", inRp));
-  el.viewModeBtn.classList.toggle("hidden", !inRp);
 
   const execMode = _oc(data.server, (_v56) => _v56.executionMode) || "tavern";
   const lengthMode = _oc(data.server, (_v57) => _v57.lengthMode) || "epic";
-  el.execModeBtn.textContent = execMode === "agent" ? "🔧 工具联网" : "⚡ 单次直出";
-  el.execModeBtn.classList.toggle("active", execMode !== "agent");
-  const lengthMap = { rich: "📖 细腻", epic: "📚 长卷", standard: "📜 适中" };
-  el.lengthModeBtn.textContent = lengthMap[lengthMode] || "📚 长卷";
-  el.lengthModeBtn.classList.toggle("active", lengthMode !== "standard");
+  if (el.execModeLabel) el.execModeLabel.textContent = execMode === "agent" ? t("execAgent") : t("execTavern");
+  el.execModeBtn.classList.toggle("active", execMode === "agent");
+  // 契约：远端设备不能把自己升级为 Agent 工具模式，入口只在电脑本机显示
+  el.execModeBtn.classList.toggle("hidden", !_oc(data.server, (s) => s.isLocalAdmin));
+  el.execModeBtn.setAttribute("aria-pressed", execMode === "agent" ? "true" : "false");
+  const lengthKey = { rich: "lengthRich", epic: "lengthEpic", standard: "lengthStandard" }[lengthMode] || "lengthEpic";
+  if (el.lengthModeLabel) el.lengthModeLabel.textContent = t(lengthKey);
 
   if (!inRp) {
     _oc(el.statusShortcutBtn, (_v58) => _v58.classList.add("hidden"));
     _oc(el.statusShortcutPanel, (_v59) => _v59.classList.add("hidden"));
     _oc(el.turnJumpPanel, (_v60) => _v60.classList.add("hidden"));
-    _oc(el.turnJumpBtn, (_v61) => _v61.classList.remove("active"));
+    _oc(el.turnJumpBtn, (_v61) => _v61.setAttribute("aria-expanded", "false"));
     el.dicePanel.classList.add("hidden");
     el.oocPanel.classList.add("hidden");
-    el.toggleDiceBtn.classList.remove("active");
-    el.toggleOocBtn.classList.remove("active");
-    el.icInput.placeholder = execMode === "agent"
-      ? "直接对话（工具模式：可联网/改多文件）…"
-      : "直接和基米奈对话（单次直出：省流高速，可建卡/世界书）…";
+    el.toggleDiceBtn.setAttribute("aria-expanded", "false");
+    el.toggleOocBtn.setAttribute("aria-expanded", "false");
+    el.icInput.placeholder = execMode === "agent" ? t("inputPlaceholderAgent") : t("inputPlaceholderChat");
   } else {
-    el.icInput.placeholder = "写下你的行动与台词…";
+    el.icInput.placeholder = t("inputPlaceholderRp");
     const turn = _nn(_nn(_oc(data.dmOutput, (_v62) => _oc(_v62.frontmatter, (_v63) => _v63.turn)), () => _oc(data.currentState, (_v64) => _oc(_v64.frontmatter, (_v65) => _v65.turn))), () => 0);
     const sampleIc = _oc(data.playerInput, (_v66) => _oc(_v66.sections, (_v67) => _v67.ic)) || "";
     const showSample = turn === 0 && sampleIc && !el.icInput.value.trim();
@@ -606,47 +1165,51 @@ function renderHeader(data) {
   const pc = _oc(pcObj, (_v84) => _v84.frontmatter) || {};
 
   const turn = _nn(_nn(dmFm.turn, () => fm.turn), () => 0);
-  const location = fm.location || dmFm.location || "本地酒馆";
-  const day = fm.day ? `第 ${fm.day} 天` : "";
+  const location = fm.location || dmFm.location || "";
+  const day = fm.day ? (appState.lang === "zh-CN" ? `第 ${fm.day} 天` : appState.lang === "ja" ? `${fm.day}日目` : `Day ${fm.day}`) : "";
   const time = fm.time || "";
   const weather = fm.weather || "";
   const camp = getActiveCampaign(data);
   const sys = _oc(camp, (_v85) => _v85.rulesystem) || _oc(data.server, (_v86) => _v86.rulesystem) || fm.rulesystem || "narrative";
 
   if (isRpChannel()) {
-    const prefix = sys === "coc7" ? "CoC·" : sys === "dnd5e" ? "5e·" : "";
+    const prefix = sys === "coc7" ? "CoC · " : sys === "dnd5e" ? "5e · " : "";
     el.turnBadge.textContent = `${prefix}T${turn}`;
-    el.locationText.textContent = _oc(camp, (_v87) => _v87.title) ? `${camp.title} · ${location}` : location;
-    el.timeText.textContent = [day, time, weather].filter(Boolean).join(" · ") || "待命中";
+    el.turnBadge.classList.remove("hidden");
+    el.locationText.textContent = _oc(camp, (c) => c.title) || location || t("appName");
+    el.timeText.textContent = [location && _oc(camp, (c) => c.title) ? location : "", day, time, weather].filter(Boolean).join(" · ") || "—";
   } else {
     const thread = getActiveChatThread(data);
-    el.turnBadge.textContent = "对话";
-    el.locationText.textContent = _oc(thread, (_v88) => _v88.title) || "基米奈 · 设定助手";
-    el.timeText.textContent = `角色 ${(_oc(data.characters, (_v1) => _oc(_v1.pcs, (_v2) => _v2.length)) || 0) + (_oc(data.characters, (_v3) => _oc(_v3.npcs, (_v4) => _v4.length)) || 0)} · 世界书 ${_oc(data.world, (_v5) => _v5.length) || 0}`;
+    el.turnBadge.textContent = t("railChats");
+    el.locationText.textContent = String(_oc(thread, (_v88) => _v88.title) || t("railChats")).replace(/^\S+\s+(?=\S)/, (m) => (/[☀-➿\uD83C-\uDBFF]/.test(m) ? "" : m));
+    const charCount = (_oc(data.characters, (_v1) => _oc(_v1.pcs, (_v2) => _v2.length)) || 0) + (_oc(data.characters, (_v3) => _oc(_v3.npcs, (_v4) => _v4.length)) || 0);
+    el.timeText.textContent = `${t("tabChars")} ${charCount} · ${t("tabWorld")} ${_oc(data.world, (_v5) => _v5.length) || 0}`;
   }
+  document.title = `${el.locationText.textContent} · ${t("appName")}`;
 
   if (isRpChannel() && pcObj && el.statusShortcutBtn) {
     el.statusShortcutBtn.classList.remove("hidden");
+    let label;
     if (sys === "coc7") {
-      el.statusShortcutBtn.textContent = `❤️ ${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")} · SAN ${_nn(pc.san, () => "--")} · MP ${_nn(pc.mp, () => "--")} ▾`;
-      el.toggleDiceBtn.textContent = "🎲 CoC骰盘";
+      label = `${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")} · SAN ${_nn(pc.san, () => "--")} · MP ${_nn(pc.mp, () => "--")}`;
+      if (el.diceBtnLabel) el.diceBtnLabel.textContent = t("diceCoc");
     } else if (sys === "dnd5e") {
-      el.statusShortcutBtn.textContent = `❤️ ${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")} · AC ${_nn(pc.ac, () => "--")} · 骰 ${_nn(pc.hit_dice_left, () => "--")} ▾`;
-      el.toggleDiceBtn.textContent = "🎲 5e骰盘";
+      label = `${_nn(pc.hp, () => "--")}/${_nn(pc.max_hp, () => "--")} · AC ${_nn(pc.ac, () => "--")}`;
+      if (el.diceBtnLabel) el.diceBtnLabel.textContent = t("diceDnd");
     } else {
-      el.statusShortcutBtn.textContent = `❤️ 精力 ${_nn(pc.energy, () => "--")}/${_nn(pc.max_energy, () => "--")} ▾`;
-      el.toggleDiceBtn.textContent = "🎲 掷骰";
+      label = `${_nn(pc.energy, () => "--")}/${_nn(pc.max_energy, () => "--")}`;
+      if (el.diceBtnLabel) el.diceBtnLabel.textContent = t("diceBtn");
     }
+    if (el.statusShortcutLabel) el.statusShortcutLabel.textContent = label;
+    el.statusShortcutBtn.setAttribute("aria-label", `HP ${label}`);
     if (!_oc(el.statusShortcutPanel, (_v89) => _v89.classList.contains("hidden"))) {
       renderStatusShortcutPanel(data);
     }
   } else {
     _oc(el.statusShortcutBtn, (_v90) => _v90.classList.add("hidden"));
     _oc(el.statusShortcutPanel, (_v91) => _v91.classList.add("hidden"));
-    el.toggleDiceBtn.textContent = "🎲 掷骰";
+    if (el.diceBtnLabel) el.diceBtnLabel.textContent = t("diceBtn");
   }
-
-  el.viewModeLabel.textContent = appState.viewMode === "chat" ? t("viewChat", appState.lang) : t("viewLatest", appState.lang);
 
   renderLanBanner(data);
   renderSwitchers(data);
@@ -695,7 +1258,7 @@ function parseSessionBlocks(activeSessionRaw) {
       pushCurrent();
       const parsedNum = Number(turnHeader[2] || turnHeader[3]);
       blocks.push({ role: "divider", label: turnHeader[1], turnNum: parsedNum, text: "" });
-      current = { role: "dm", label: "🎭 DM", turnLabel: turnHeader[1], turnNum: parsedNum, lines: [] };
+      current = { role: "dm", label: "DM", turnLabel: turnHeader[1], turnNum: parsedNum, lines: [] };
       continue;
     }
 
@@ -707,7 +1270,7 @@ function parseSessionBlocks(activeSessionRaw) {
 
     if (/^(?:\*\*)?\[?DM\]?(?:\*\*)?[:：]?$/i.test(trimmed)) {
       pushCurrent();
-      current = { role: "dm", label: "🎭 DM", turnLabel: current.turnLabel, turnNum: current.turnNum, lines: [] };
+      current = { role: "dm", label: "DM", turnLabel: current.turnLabel, turnNum: current.turnNum, lines: [] };
       continue;
     }
 
@@ -721,7 +1284,7 @@ function parseSessionBlocks(activeSessionRaw) {
     const inlineDm = /^(?:\*\*)?\[DM\](?:\*\*)?[:：]\s*(.+)$/i.exec(trimmed);
     if (inlineDm) {
       pushCurrent();
-      current = { role: "dm", label: "🎭 DM", turnLabel: current.turnLabel, turnNum: current.turnNum, lines: [inlineDm[1]] };
+      current = { role: "dm", label: "DM", turnLabel: current.turnLabel, turnNum: current.turnNum, lines: [inlineDm[1]] };
       continue;
     }
 
@@ -747,7 +1310,7 @@ function openBookmarkModal(ctx) {
     selectedCategory: ctx.category || selectedCat,
   };
 
-  el.bmModalTitle.textContent = ctx.id ? "✏️ 编辑精选分类与备注" : "⭐ 收藏到精选";
+  el.bmModalTitle.textContent = ctx.id ? t("bmEditTitle") : t("bmAddTitle");
   el.bmModalMeta.textContent = `${ctx.campaignTitle || "当前会话"} · ${ctx.turnLabel || "精彩片段"}`;
   el.bmNewCatInput.value = "";
   el.bmNoteInput.value = ctx.note || "";
@@ -767,7 +1330,7 @@ function openBookmarkModal(ctx) {
     });
   };
   renderModalChips();
-  el.bmModalBackdrop.classList.remove("hidden");
+  showOverlay(el.bmModalBackdrop);
 }
 
 function resolveSpeakerAvatar(data, role, label) {
@@ -782,6 +1345,13 @@ function resolveSpeakerAvatar(data, role, label) {
   return { text: _oc(label, (_v103) => _v103.includes("基米")) ? "🐱" : (cleanLabel.slice(0, 1) || "D"), avatar: "" };
 }
 
+function displayLabel(item) {
+  const raw = String(item.label || "");
+  if (item.role === "player") return t("youLabel");
+  if (item.role === "prologue" && (raw === "序幕" || !raw)) return t("prologueLabel");
+  return raw.replace(/^(?:🎭|🐱|⚡)\s*/, "");
+}
+
 function renderMessageCard(item, extraMeta = "", favCtx = null, footerHtml = "") {
   const turnAttr = Number.isFinite(item.turnNum) ? ` data-turn-num="${item.turnNum}"` : "";
   if (item.role === "divider") {
@@ -790,19 +1360,21 @@ function renderMessageCard(item, extraMeta = "", favCtx = null, footerHtml = "")
   const av = resolveSpeakerAvatar(appState.data, item.role, item.label);
   const avatarHtml = av.avatar
     ? `<img class="card-avatar" src="${escapeHtml(av.avatar)}" alt="" />`
-    : `<span class="card-avatar">${escapeHtml(av.text)}</span>`;
+    : `<span class="card-avatar" aria-hidden="true">${escapeHtml(av.text)}</span>`;
+  const label = displayLabel(item);
 
   if (item.role === "player") {
-    return `<article class="story-card player-bubble"><div class="card-label"><span class="card-speaker-wrap">${avatarHtml}<span>${escapeHtml(item.label)}</span></span><span>${escapeHtml(extraMeta)}</span></div>${renderMarkdown(item.text)}</article>`;
+    const pendingCls = extraMeta === t("sending") || extraMeta === t("submitted") ? " is-pending" : "";
+    return `<article class="story-card player-bubble${pendingCls}"><div class="card-label"><span class="card-speaker-wrap">${avatarHtml}<span>${escapeHtml(label)}</span></span><span>${escapeHtml(extraMeta)}</span></div>${renderMarkdown(item.text)}</article>`;
   }
-  const extraClass = item.role === "prologue" ? " prologue-card" : "";
+  const extraClass = item.role === "prologue" ? " prologue-card" : item.live ? " live-card" : "";
   const prologueAttr = item.role === "prologue" && !turnAttr ? ' data-turn-num="0"' : turnAttr;
   const worldFile = Array.isArray(item.filesChanged)
     ? item.filesChanged.find((f) => f.startsWith("world/") && f.endsWith(".md"))
     : null;
   const worldQuickId = worldFile ? worldFile.replace(/^world\//, "").replace(/\.md$/i, "") : "";
   const filesHtml = Array.isArray(item.filesChanged) && item.filesChanged.length > 0
-    ? `<div class="files-badge-row">${item.filesChanged.map((f) => `<span class="file-badge">📝 ${escapeHtml(f)}</span>`).join("")}${worldQuickId ? `<button class="btn-xs accent" type="button" data-launch-world="${escapeHtml(worldQuickId)}">🚀 用此世界书开新档</button>` : ""}</div>`
+    ? `<div class="files-badge-row">${item.filesChanged.map((f) => `<span class="file-badge">${escapeHtml(f)}</span>`).join("")}${worldQuickId ? `<button class="btn-xs accent" type="button" data-launch-world="${escapeHtml(worldQuickId)}">${svgIcon("i-plus")}${escapeHtml(t("newSave"))}</button>` : ""}</div>`
     : "";
 
   let favBtnHtml = "";
@@ -811,13 +1383,13 @@ function renderMessageCard(item, extraMeta = "", favCtx = null, footerHtml = "")
     const idx = appState.renderedFavEntries.length;
     appState.renderedFavEntries.push(favCtx);
     const existing = favCtx.existingBm;
-    favBtnHtml = `<button class="fav-btn ${existing ? "active" : ""}" type="button" data-fav-idx="${idx}">${existing ? `★ ${escapeHtml(existing.category)}` : "☆ 精选"}</button>`;
+    favBtnHtml = `<button class="fav-btn ${existing ? "active" : ""}" type="button" data-fav-idx="${idx}" aria-pressed="${existing ? "true" : "false"}" title="${escapeHtml(t("bookmark"))}">${svgIcon("i-star")}<span>${existing ? escapeHtml(existing.category) : escapeHtml(t("bookmark"))}</span></button>`;
     if (favCtx.sourceFile !== "direct_chat" && Number.isFinite(item.turnNum)) {
-      forkBtnHtml = `<button class="fav-btn" type="button" data-fork-turn="${item.turnNum}" data-camp-id="${escapeHtml(favCtx.campaignId)}" title="从本轮开一个平行分叉新档">🌿 分叉</button>`;
+      forkBtnHtml = `<button class="card-act" type="button" data-fork-turn="${item.turnNum}" data-camp-id="${escapeHtml(favCtx.campaignId)}" title="${escapeHtml(t("fork"))}">${svgIcon("i-branch")}<span>${escapeHtml(t("fork"))}</span></button>`;
     }
   }
 
-  return `<article class="story-card${extraClass}"${prologueAttr}><div class="card-label"><span class="card-speaker-wrap">${avatarHtml}<span>${escapeHtml(item.label)}</span></span><span class="card-meta-right">${extraMeta ? `<span>${escapeHtml(extraMeta)}</span>` : ""}${forkBtnHtml}${favBtnHtml}</span></div>${renderMarkdown(item.text)}${filesHtml}${footerHtml}</article>`;
+  return `<article class="story-card${extraClass}"${prologueAttr}><div class="card-label"><span class="card-speaker-wrap">${avatarHtml}<span>${escapeHtml(label)}</span></span><span class="card-meta-right">${extraMeta ? `<span>${escapeHtml(extraMeta)}</span>` : ""}${forkBtnHtml}${favBtnHtml}</span></div>${renderMarkdown(item.text)}${filesHtml}${footerHtml}</article>`;
 }
 
 function formatMetaBadge(model, elapsedMs, usage) {
@@ -890,20 +1462,20 @@ function renderDirectChatStream(data, blocks) {
 function buildTurnFooterHtml(data, campId, turn) {
   if (turn < 1 || appState.isSending || _oc(data.server, (_v113) => _v113.isRunning)) return "";
   const st = _oc(data.server, (_v114) => _v114.lastTurnStats);
-  let statText = `第 ${turn} 轮完成`;
+  let statText = tr("turnDone", { n: turn });
   if (st && st.turn === turn) {
     const badge = formatMetaBadge(st.model, st.elapsedMs, st.usage);
     const parts = [badge];
     if (st.quotaHint) parts.push(st.quotaHint);
-    if (st.stateApplied === false) parts.push("⚠️ 状态块未写入");
+    if (st.stateApplied === false) parts.push("状态块未写入");
     statText = parts.filter(Boolean).join(" · ") || statText;
   }
   return `
     <div class="turn-footer">
-      <span>${escapeHtml(statText)}</span>
-      <div style="display:flex;gap:6px;">
-        <button class="btn-xs" type="button" data-turn-rollback="${turn - 1}" data-camp-id="${escapeHtml(campId)}">↺ 回退至此轮前</button>
-        <button class="btn-xs accent" type="button" data-turn-rewrite="${turn}" data-camp-id="${escapeHtml(campId)}">🔄 重写本轮</button>
+      <span class="tf-stats">${escapeHtml(statText)}</span>
+      <div class="tf-actions">
+        <button class="btn-xs" type="button" data-turn-rollback="${turn - 1}" data-camp-id="${escapeHtml(campId)}">${svgIcon("i-undo")}${escapeHtml(t("rollback"))}</button>
+        <button class="btn-xs accent" type="button" data-turn-rewrite="${turn}" data-camp-id="${escapeHtml(campId)}">${svgIcon("i-rewrite")}${escapeHtml(t("rewrite"))}</button>
       </div>
     </div>
   `;
@@ -1000,7 +1572,7 @@ function renderRpStream(data, blocks) {
         const tLabel = `第 ${turn} 轮`;
         const existingBm = findBookmarkForStream(data, campId, tLabel);
         blocks.push(
-          renderMessageCard({ role: "dm", label: "🎭 DM", text: dmBodyClean }, dmFm.timestamp || "", {
+          renderMessageCard({ role: "dm", label: "DM", text: dmBodyClean }, dmFm.timestamp || "", {
             id: _oc(existingBm, (_v130) => _v130.id) || null,
             campaignId: campId,
             campaignTitle: campTitle,
@@ -1037,7 +1609,7 @@ function renderRpStream(data, blocks) {
         const tLabel = `第 ${turn} 轮`;
         const existingBm = findBookmarkForStream(data, campId, tLabel);
         blocks.push(
-          renderMessageCard({ role: "dm", label: "🎭 DM", text: dmBodyClean }, dmFm.timestamp || "", {
+          renderMessageCard({ role: "dm", label: "DM", text: dmBodyClean }, dmFm.timestamp || "", {
             id: _oc(existingBm, (_v135) => _v135.id) || null,
             campaignId: campId,
             campaignTitle: campTitle,
@@ -1055,23 +1627,25 @@ function renderRpStream(data, blocks) {
   }
 
   if (appState.fallbackReply && !dmBodyClean) {
-    blocks.push(renderMessageCard({ role: "dm", label: "🎭 DM", text: appState.fallbackReply }));
+    blocks.push(renderMessageCard({ role: "dm", label: "DM", text: appState.fallbackReply }));
   }
+}
+
+function noticeHtml(kind, icon, title, body, actions) {
+  return `<div class="notice ${kind}"><div class="notice-title">${svgIcon(icon)}${escapeHtml(title)}</div>${body ? `<div class="notice-body">${escapeHtml(body)}</div>` : ""}${actions ? `<div class="error-actions">${actions}</div>` : ""}</div>`;
 }
 
 function renderStory(data) {
   appState.renderedFavEntries = [];
   const blocks = [];
   if (!_oc(data.server, (_v138) => _oc(_v138.agy, (_v139) => _v139.available))) {
-    const authActions = _oc(data.server, (_v140) => _v140.isLocalAdmin)
-      ? `<div class="error-actions">
-          <button class="btn-xs accent" id="launchAgyAuthBtn" type="button">🔑 在独立窗口启动 agy 授权 / 安装</button>
-          <button class="btn-xs" id="recheckAgyAuthBtn" type="button">🔄 重新检测</button>
-        </div>`
-      : "";
-    blocks.push(
-      `<div class="error-banner">⚠️ 暂未检测到可用的 agy CLI（请先完成一次 Google Antigravity 登录授权）。${authActions}</div>`
-    );
+    if (_oc(data.server, (_v140) => _v140.isLocalAdmin)) {
+      blocks.push(noticeHtml("is-warn", "i-alert", t("agyMissingAdmin"), t("agyMissingAdminSub"),
+        `<button class="btn-xs solid" id="launchAgyAuthBtn" type="button">${escapeHtml(t("agyLaunchLogin"))}</button>
+         <button class="btn-xs" id="recheckAgyAuthBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("agyRecheck"))}</button>`));
+    } else {
+      blocks.push(noticeHtml("is-warn", "i-alert", t("agyMissingRemote"), t("agyMissingRemoteSub"), ""));
+    }
   }
 
   if (isRpChannel()) renderRpStream(data, blocks);
@@ -1079,39 +1653,35 @@ function renderStory(data) {
 
   const serverRunning = Boolean(_oc(data.server, (_v141) => _v141.isRunning));
   if (serverRunning && _oc(data.server, (_v142) => _v142.turnPurpose) === "rp" && _oc(data.server, (_v143) => _v143.pendingText) && isRpChannel()) {
-    blocks.push(renderMessageCard({ role: "player", label: "你", text: data.server.pendingText }, "已提交"));
+    blocks.push(renderMessageCard({ role: "player", label: "你", text: data.server.pendingText }, t("submitted")));
   } else if (appState.isSending && !serverRunning && appState.pendingIcText) {
-    blocks.push(renderMessageCard({ role: "player", label: "你", text: appState.pendingIcText }, "发送中"));
+    blocks.push(renderMessageCard({ role: "player", label: "你", text: appState.pendingIcText }, t("sending")));
   }
 
   if (appState.isSending || serverRunning) {
     const startMs = appState.turnStartMs || _oc(data.server, (_v144) => _v144.turnStartedAt) || Date.now();
     const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-    const purpose = _oc(data.server, (_v145) => _v145.turnPurpose) === "archive"
-      ? "📦 正在备份旧实录并浓缩记忆进 summary.md…"
+    const purposeKey = _oc(data.server, (_v145) => _v145.turnPurpose) === "archive"
+      ? "thinkingArchive"
       : _oc(data.server, (_v146) => _v146.turnPurpose) === "chat" || !isRpChannel()
-      ? "基米奈正在后台处理（锁屏/切屏也不丢消息）…"
-      : "DM 正在后台推演（锁屏/切屏也不丢消息）…";
+      ? "thinkingChat"
+      : "thinkingRp";
     blocks.push(
-      `<div class="thinking-card" id="thinkingCard"><span class="pulse-dot"></span><span>${purpose} <strong id="elapsedSec">${sec}s</strong></span></div>`
+      `<div class="thinking-card" id="thinkingCard" role="status"><span class="pulse-dot"></span><span class="tc-text"><span>${escapeHtml(t(purposeKey))} · <strong id="elapsedSec">${sec}s</strong></span><span class="tc-sub">${escapeHtml(t("thinkingSub"))}</span></span></div>`
     );
     if (_oc(data.server, (_v147) => _v147.liveStreamText)) {
-      blocks.push(
-        renderMessageCard({ role: "dm", label: "⚡ 实时输出中…", text: data.server.liveStreamText })
-      );
+      blocks.push(renderMessageCard({ role: "dm", label: t("liveOutput"), text: data.server.liveStreamText, live: true }));
     }
   }
 
   if (_oc(data.server, (_v148) => _v148.lastError)) {
     const failed = _oc(data.server, (_v149) => _v149.lastFailedJob);
     const actionsHtml = failed
-      ? `<div class="error-actions">
-          <button class="btn-xs accent" id="retryFailedBtn" type="button">🔄 重新发送</button>
-          <button class="btn-xs" id="editFailedBtn" type="button">✏️ 放回输入框</button>
-          <button class="btn-xs" id="clearErrBtn" type="button">✕ 关闭</button>
-        </div>`
-      : `<div class="error-actions"><button class="btn-xs" id="clearErrBtn" type="button">✕ 关闭</button></div>`;
-    blocks.push(`<div class="error-banner">${escapeHtml(data.server.lastError)}${actionsHtml}</div>`);
+      ? `<button class="btn-xs solid" id="retryFailedBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("errRetry"))}</button>
+         <button class="btn-xs" id="editFailedBtn" type="button">${escapeHtml(t("errEdit"))}</button>
+         <button class="btn-xs" id="clearErrBtn" type="button">${escapeHtml(t("errDismiss"))}</button>`
+      : `<button class="btn-xs" id="clearErrBtn" type="button">${escapeHtml(t("errDismiss"))}</button>`;
+    blocks.push(`<div class="error-banner" role="alert"><div>${svgIcon("i-alert")}${escapeHtml(t("errTitle"))}</div><div class="notice-body">${escapeHtml(data.server.lastError)}</div><div class="error-actions">${actionsHtml}</div></div>`);
   }
 
   el.storyContainer.innerHTML = blocks.join("");
@@ -1128,15 +1698,13 @@ function renderStory(data) {
       appState.data = json;
       renderHeader(json);
       renderStory(json);
-      showToast(_oc(json.server, (_v152) => _oc(_v152.agy, (_v153) => _v153.available)) ? "✅ agy CLI 已就绪！" : "暂未检测到登录状态，请在弹出的终端中完成登录后重试。");
+      showToast(_oc(json.server, (_v152) => _oc(_v152.agy, (_v153) => _v153.available)) ? t("agyReady") : t("agyStillMissing"));
     } catch (err) { showToast(err.message); }
   }));
 
   el.storyContainer.querySelectorAll("[data-launch-world]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      appState.activeTab = "sessions";
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "sessions"));
-      el.sheetBackdrop.classList.remove("hidden");
+      openDrawerTab("sessions");
       drawer.openNewRpWizard(btn.dataset.launchWorld);
     });
   });
@@ -1162,8 +1730,7 @@ function renderStory(data) {
           targetTurn,
           title: nextTitle.trim() || defaultTitle,
         });
-        appState.activeChannel = _oc(json.session, (_v155) => _v155.id) || appState.activeChannel;
-        localStorage.setItem("rp_active_channel", appState.activeChannel);
+        switchChannelLocal(_oc(json.session, (_v155) => _v155.id) || appState.activeChannel);
         appState.data = json;
         appState.lastSignature = _oc(json.server, (_v156) => _v156.stateTag) || "";
         renderHeader(json);
@@ -1292,11 +1859,14 @@ const drawer = createDrawerController({
   showToast,
   onArchive: () => triggerArchive(),
   openBookmarkModal,
+  openConnectPanel: () => openConnectPanel(),
+  setModelSource: (src) => {
+    appState.modelSource = src || "unknown";
+    if (appState.data) renderModelNote(appState.data);
+  },
+  getModelSource: () => getModelSource(appState.data),
   onStateUpdate: (json, nextChannel, shouldScroll) => {
-    if (nextChannel) {
-      appState.activeChannel = nextChannel;
-      localStorage.setItem("rp_active_channel", nextChannel);
-    }
+    if (nextChannel) switchChannelLocal(nextChannel);
     appState.data = json;
     appState.lastSignature = _oc(json.server, (_v174) => _v174.stateTag) || "";
     renderHeader(json);
@@ -1309,9 +1879,8 @@ const drawer = createDrawerController({
   switchToBuilder: (prefillText) => {
     const chats = _oc(appState.data, (_v175) => _v175.chats) || [];
     const target = _oc(chats[0], (_v176) => _v176.id) || "chat:default";
-    appState.activeChannel = target;
-    localStorage.setItem("rp_active_channel", target);
-    el.sheetBackdrop.classList.add("hidden");
+    switchChannelLocal(target);
+    hideOverlay(el.sheetBackdrop);
     renderHeader(appState.data);
     renderStory(appState.data);
     el.icInput.value = prefillText;
@@ -1323,10 +1892,17 @@ const drawer = createDrawerController({
 function openDrawerTab(tabName) {
   appState.activeTab = tabName;
   document.querySelectorAll(".tab-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.tab === tabName);
+    const on = b.dataset.tab === tabName;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    b.setAttribute("tabindex", on ? "0" : "-1");
   });
-  el.sheetBackdrop.classList.remove("hidden");
+  if (!isDesktopRail()) closeRail();
+  const wasHidden = el.sheetBackdrop.classList.contains("hidden");
+  showOverlay(el.sheetBackdrop, { focus: wasHidden, focusWithin: el.sheetBackdrop.querySelector(".tab-btn.active") });
   drawer.render(tabName);
+  const activeTabBtn = el.sheetBackdrop.querySelector(".tab-btn.active");
+  if (activeTabBtn && activeTabBtn.scrollIntoView) activeTabBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 async function refreshState(shouldScroll = false, onlyIfChanged = false) {
@@ -1411,18 +1987,28 @@ function stopProgressLoops() {
   appState.pollTimer = null;
 }
 
+function newClientMsgId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 async function submitMessage() {
   if (appState.isSending || _oc(appState.data, (_v183) => _oc(_v183.server, (_v184) => _v184.isRunning))) return;
   const icText = el.icInput.value.trim();
   const oocText = el.oocInput.value.trim();
 
   if (isRpChannel()) {
-    if (!icText && !oocText) return showToast("请先输入行动或 OOC 指令");
+    if (!icText && !oocText) return showToast(t("toastNeedInput"));
   } else if (!icText) {
-    return showToast("请先输入你想说的内容");
+    return showToast(t("toastNeedInput"));
   }
 
-  const clientMsgId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const channel = appState.activeChannel;
+  const fingerprint = `${channel}\u0000${icText}\u0000${isRpChannel() ? oocText : ""}`;
+  // 同一条内容重试时沿用原 clientMsgId，服务端据此去重，不会重复生成
+  const last = appState.lastAttempt;
+  const clientMsgId = last && last.fingerprint === fingerprint ? last.id : newClientMsgId();
+  appState.lastAttempt = { id: clientMsgId, fingerprint };
+
   appState.isSending = true;
   appState.pendingIcText = isRpChannel() ? (icText || (oocText ? `(OOC) ${oocText}` : "")) : icText;
   appState.turnStartMs = Date.now();
@@ -1435,13 +2021,22 @@ async function submitMessage() {
     const camp = getActiveCampaign(appState.data);
     const payload = isRpChannel()
       ? { campaignId: _oc(camp, (_v185) => _v185.id), icText, oocText, clientMsgId }
-      : { threadId: appState.activeChannel, text: icText, clientMsgId };
+      : { threadId: channel, text: icText, clientMsgId };
     const json = await apiPost(endpoint, payload);
 
-    // Clear inputs immediately once the server accepted the async job (prevents duplicate sends)
-    el.icInput.value = "";
-    el.oocInput.value = "";
-    autoResizeTextarea();
+    // 受理成功才清空本会话草稿
+    appState.lastAttempt = null;
+    if (appState.activeChannel === channel) {
+      el.icInput.value = "";
+      el.oocInput.value = "";
+      autoResizeTextarea();
+    }
+    clearDraft(channel);
+    if (json.duplicate) showToast(t("toastDuplicate"));
+    if (json.duplicate && !json.campaigns) {
+      await refreshState(true).catch(() => {});
+      return;
+    }
     appState.data = json;
     appState.lastSignature = _oc(json.server, (_v186) => _v186.stateTag) || "";
     appState.turnStartMs = _oc(json.server, (_v187) => _v187.turnStartedAt) || appState.turnStartMs;
@@ -1456,11 +2051,12 @@ async function submitMessage() {
       el.sendBtn.disabled = false;
     }
   } catch (err) {
-    showToast(err.message);
+    showToast(err.network ? t("toastNetLost") : err.message);
     appState.isSending = false;
     appState.pendingIcText = "";
     appState.turnStartMs = null;
     el.sendBtn.disabled = false;
+    // 响应丢失时先同步状态：若服务端其实已受理，会显示进行中而不是让用户重发
     await refreshState(false).catch(() => {});
   }
 }
@@ -1734,55 +2330,115 @@ function renderDiceTray(data) {
   }));
 }
 
-function bindEvents() {
-  el.themeBtn.addEventListener("click", () => {
-    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    applyTheme(next);
+function togglePanel(panel, btn, onOpen) {
+  if (!panel) return false;
+  const willOpen = panel.classList.contains("hidden");
+  [el.turnJumpPanel, el.statusShortcutPanel, el.dicePanel, el.oocPanel, el.quickMorePanel].forEach((p) => {
+    if (p && p !== panel && !p.classList.contains("hidden") && window.innerHeight < 700) {
+      p.classList.add("hidden");
+      const owner = document.querySelector(`[aria-controls="${p.id}"]`) || ({
+        turnJumpPanel: el.turnJumpBtn, statusShortcutPanel: el.statusShortcutBtn, dicePanel: el.toggleDiceBtn, oocPanel: el.toggleOocBtn,
+      })[p.id];
+      if (owner) owner.setAttribute("aria-expanded", "false");
+    }
   });
+  panel.classList.toggle("hidden", !willOpen);
+  if (btn) btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  if (willOpen && onOpen) onOpen();
+  return willOpen;
+}
 
-  _oc(el.skinCycleBtn, (_v226) => _v226.addEventListener("click", () => {
-    const idx = VISUAL_SKINS.findIndex((s) => s.id === appState.visual);
-    const next = VISUAL_SKINS[(idx + 1 + VISUAL_SKINS.length) % VISUAL_SKINS.length];
-    applyVisual(next.id);
-    showToast(`${t(next.i18nKey, appState.lang)}`);
+function bindEvents() {
+  document.querySelectorAll("[data-set-theme]").forEach((b) => b.addEventListener("click", () => applyTheme(b.getAttribute("data-set-theme"))));
+  document.querySelectorAll("[data-set-skin]").forEach((b) => b.addEventListener("click", () => {
+    applyVisual(b.getAttribute("data-set-skin"));
+    if (appState.data) renderStory(appState.data);
   }));
-
-  _oc(el.langCycleBtn, (_v227) => _v227.addEventListener("click", () => {
-    const idx = SUPPORTED_LANGS.findIndex((l) => l.id === appState.lang);
-    const next = SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.length];
-    applyLang(next.id);
+  document.querySelectorAll("[data-set-lang]").forEach((b) => b.addEventListener("click", () => {
+    applyLang(b.getAttribute("data-set-lang"));
     if (appState.data) {
       renderHeader(appState.data);
       renderStory(appState.data);
+      if (!el.sheetBackdrop.classList.contains("hidden")) drawer.render(appState.activeTab);
+      if (el.connectModalBackdrop && !el.connectModalBackdrop.classList.contains("hidden")) renderConnectPanel();
     }
-    showToast(`🌐 ${next.id}`);
+  }));
+  document.querySelectorAll("[data-set-view]").forEach((b) => b.addEventListener("click", () => setViewMode(b.getAttribute("data-set-view"))));
+  _oc(document.getElementById("fontScaleRange"), (r) => r.addEventListener("input", () => saveReadingPrefs({ fontScale: Number(r.value) || 100 })));
+  document.querySelectorAll("[data-set-lh]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ lh: b.getAttribute("data-set-lh") })));
+  document.querySelectorAll("[data-set-font]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ font: b.getAttribute("data-set-font") })));
+  document.querySelectorAll("[data-set-measure]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ measure: b.getAttribute("data-set-measure") })));
+  document.querySelectorAll(".bg-swatch[data-set-bg]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ bg: b.getAttribute("data-set-bg") })));
+  _oc(document.getElementById("bgFileInput"), (inp) => inp.addEventListener("change", () => {
+    const f = inp.files && inp.files[0];
+    if (f) loadBgImageFile(f);
+    inp.value = "";
+  }));
+  _oc(document.getElementById("bgDimRange"), (r) => r.addEventListener("input", () => saveReadingPrefs({ bgDim: Number(r.value) || 0 })));
+  _oc(document.getElementById("bgRemoveBtn"), (b) => b.addEventListener("click", () => {
+    lsSet("rp_bg_img", "");
+    sessionBgImage = "";
+    saveReadingPrefs({ bg: "default" });
+  }));
+  _oc(document.getElementById("resetReadingBtn"), (b) => b.addEventListener("click", () => {
+    readingPrefs = Object.assign({}, READING_DEFAULTS);
+    lsSet("rp_reading", "");
+    applyReadingPrefs();
   }));
 
-  _oc(el.homeBtn, (_v228) => _v228.addEventListener("click", openHomeOverlay));
-  _oc(el.closeHomeOverlayBtn, (_v229) => _v229.addEventListener("click", () => _oc(el.homeOverlayBackdrop, (_v230) => _v230.classList.add("hidden"))));
-  _oc(el.homeOverlayBackdrop, (_v231) => _v231.addEventListener("click", (e) => {
-    if (e.target === el.homeOverlayBackdrop) el.homeOverlayBackdrop.classList.add("hidden");
+  _oc(el.settingsBtn, (b) => b.addEventListener("click", () => {
+    if (el.settingsMenu.classList.contains("hidden")) openSettings();
+    else closeSettings();
   }));
+  _oc(el.closeSettingsBtn, (b) => b.addEventListener("click", closeSettings));
+  _oc(el.settingsScrim, (s) => s.addEventListener("click", closeSettings));
 
-  const dismissLanModal = () => {
-    _oc(el.lanAuthModalBackdrop, (_v232) => _v232.classList.add("hidden"));
-    const pending = _oc(appState.data, (_v233) => _oc(_v233.devices, (_v234) => _v234.pending)) || [];
-    for (const p of pending) appState.dismissedPendingIds.add(p.id);
+  _oc(el.menuBtn, (b) => b.addEventListener("click", () => {
+    if (document.body.classList.contains("rail-open")) closeRail();
+    else openRail();
+  }));
+  _oc(el.railCloseBtn, (b) => b.addEventListener("click", closeRail));
+  _oc(el.railScrim, (s) => s.addEventListener("click", closeRail));
+  document.querySelectorAll("[data-open-tab]").forEach((b) => b.addEventListener("click", () => openDrawerTab(b.getAttribute("data-open-tab"))));
+
+  _oc(el.connectBtn, (b) => b.addEventListener("click", openConnectPanel));
+  _oc(el.closeConnectModalBtn, (b) => b.addEventListener("click", () => {
+    hideOverlay(el.connectModalBackdrop);
     if (appState.data) renderLanBanner(appState.data);
-  };
-  _oc(el.closeLanAuthModalBtn, (_v235) => _v235.addEventListener("click", dismissLanModal));
-  _oc(el.lanAuthModalBackdrop, (_v236) => _v236.addEventListener("click", (e) => {
+  }));
+  _oc(el.connectModalBackdrop, (m) => m.addEventListener("click", (e) => {
+    if (e.target === el.connectModalBackdrop) {
+      hideOverlay(el.connectModalBackdrop);
+      if (appState.data) renderLanBanner(appState.data);
+    }
+  }));
+
+  _oc(el.homeBtn, (b) => b.addEventListener("click", () => {
+    closeSettings();
+    openHomeOverlay();
+  }));
+  _oc(el.closeHomeOverlayBtn, (b) => b.addEventListener("click", () => hideOverlay(el.homeOverlayBackdrop)));
+  _oc(el.homeOverlayBackdrop, (m) => m.addEventListener("click", (e) => {
+    if (e.target === el.homeOverlayBackdrop) hideOverlay(el.homeOverlayBackdrop);
+  }));
+
+  _oc(el.closeLanAuthModalBtn, (b) => b.addEventListener("click", dismissLanModal));
+  _oc(el.lanAuthModalBackdrop, (m) => m.addEventListener("click", (e) => {
     if (e.target === el.lanAuthModalBackdrop) dismissLanModal();
   }));
 
-  _oc(el.turnJumpBtn, (_v237) => _v237.addEventListener("click", () => {
-    if (!el.turnJumpPanel) return;
-    el.turnJumpPanel.classList.toggle("hidden");
-    const open = !el.turnJumpPanel.classList.contains("hidden");
-    el.turnJumpBtn.classList.toggle("active", open);
-    if (open && appState.data) {
-      renderTurnJumpPanel(appState.data);
+  _oc(el.quickMoreBtn, (b) => b.addEventListener("click", () => togglePanel(el.quickMorePanel, el.quickMoreBtn)));
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || e.key === "Esc") {
+      if (closeTopOverlay()) e.preventDefault();
     }
+  });
+
+  _oc(el.turnJumpBtn, (_v237) => _v237.addEventListener("click", () => {
+    togglePanel(el.turnJumpPanel, el.turnJumpBtn, () => {
+      if (appState.data) renderTurnJumpPanel(appState.data);
+    });
   }));
 
   _oc(el.turnBadge, (_v238) => _v238.addEventListener("click", (e) => {
@@ -1792,63 +2448,41 @@ function bindEvents() {
   }));
 
   _oc(el.statusShortcutBtn, (_v240) => _v240.addEventListener("click", () => {
-    if (!el.statusShortcutPanel) return;
-    el.statusShortcutPanel.classList.toggle("hidden");
-    const open = !el.statusShortcutPanel.classList.contains("hidden");
-    el.statusShortcutBtn.classList.toggle("active", open);
-    if (open && appState.data) {
-      renderStatusShortcutPanel(appState.data);
-    }
+    togglePanel(el.statusShortcutPanel, el.statusShortcutBtn, () => {
+      if (appState.data) renderStatusShortcutPanel(appState.data);
+    });
   }));
 
   _oc(el.quickPresetBtn, (_v241) => _v241.addEventListener("click", () => openDrawerTab("presets")));
 
-  el.viewModeBtn.addEventListener("click", () => {
-    appState.viewMode = appState.viewMode === "chat" ? "latest" : "chat";
-    localStorage.setItem("rp_view_mode", appState.viewMode);
-    if (appState.data) {
-      renderHeader(appState.data);
-      renderStory(appState.data);
-      scrollToBottom();
-    }
-  });
-
-  el.channelSelect.addEventListener("change", async () => {
-    const next = el.channelSelect.value;
-    try {
-      const json = await apiPost("/api/channel", { channel: next });
-      appState.activeChannel = next;
-      localStorage.setItem("rp_active_channel", next);
-      appState.data = json;
-      renderHeader(json);
-      renderStory(json);
-      scrollToBottom();
-    } catch (err) {
-      showToast(err.message);
-      el.channelSelect.value = appState.activeChannel;
-    }
-  });
-
   el.quickNewSaveBtn.addEventListener("click", () => {
-    appState.activeTab = "sessions";
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "sessions"));
-    el.sheetBackdrop.classList.remove("hidden");
+    openDrawerTab("sessions");
     drawer.openNewRpWizard(null);
   });
   el.manageSessionsBtn.addEventListener("click", () => openDrawerTab("sessions"));
-  el.drawerBtn.addEventListener("click", () => openDrawerTab(appState.activeTab || "sessions"));
-  el.topMeta.addEventListener("click", () => openDrawerTab("state"));
+  el.topMeta.addEventListener("click", () => openDrawerTab(isRpChannel() ? "state" : "sessions"));
+  el.topMeta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openDrawerTab(isRpChannel() ? "state" : "sessions");
+    }
+  });
   el.quickCharsBtn.addEventListener("click", () => openDrawerTab("chars"));
   el.quickWorldBtn.addEventListener("click", () => openDrawerTab("world"));
   el.archiveBtn.addEventListener("click", () => triggerArchive());
 
   el.modelSelect.addEventListener("change", async () => {
+    const picked = el.modelSelect.value;
     try {
-      const json = await apiPost("/api/model", { model: el.modelSelect.value });
-      appState.data = json;
-      showToast(json.message || "已切换模型");
+      const json = await apiPost("/api/model", { model: picked });
+      appState.data = Object.assign({}, appState.data || {}, json);
+      appState.lastSignature = _oc(json.server, (s) => s.stateTag) || appState.lastSignature;
+      const m = (appState.data.models || []).find((x) => x.id === picked);
+      showToast(tr("toastModel", { m: m ? (m.label || m.id) : t("modelAuto") }));
+      renderSwitchers(appState.data);
     } catch (err) {
       showToast(err.message);
+      if (appState.data) renderSwitchers(appState.data);
     }
   });
 
@@ -1884,18 +2518,29 @@ function bindEvents() {
     }
   });
 
-  el.closeSheetBtn.addEventListener("click", () => el.sheetBackdrop.classList.add("hidden"));
+  el.closeSheetBtn.addEventListener("click", () => hideOverlay(el.sheetBackdrop));
   el.sheetBackdrop.addEventListener("click", (e) => {
-    if (e.target === el.sheetBackdrop) el.sheetBackdrop.classList.add("hidden");
+    if (e.target === el.sheetBackdrop) hideOverlay(el.sheetBackdrop);
   });
 
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
+  const tabBtns = Array.prototype.slice.call(document.querySelectorAll(".tab-btn"));
+  tabBtns.forEach((btn, i) => {
     btn.addEventListener("click", () => openDrawerTab(btn.dataset.tab));
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+      e.preventDefault();
+      let next = i + (e.key === "ArrowRight" ? 1 : -1);
+      if (e.key === "Home") next = 0;
+      if (e.key === "End") next = tabBtns.length - 1;
+      const target = tabBtns[(next + tabBtns.length) % tabBtns.length];
+      openDrawerTab(target.dataset.tab);
+      target.focus();
+    });
   });
 
-  _oc(el.closeBmModalBtn, (_v246) => _v246.addEventListener("click", () => el.bmModalBackdrop.classList.add("hidden")));
+  _oc(el.closeBmModalBtn, (_v246) => _v246.addEventListener("click", () => hideOverlay(el.bmModalBackdrop)));
   _oc(el.bmModalBackdrop, (_v247) => _v247.addEventListener("click", (e) => {
-    if (e.target === el.bmModalBackdrop) el.bmModalBackdrop.classList.add("hidden");
+    if (e.target === el.bmModalBackdrop) hideOverlay(el.bmModalBackdrop);
   }));
   _oc(el.saveBmModalBtn, (_v248) => _v248.addEventListener("click", async () => {
     const ctx = appState.bmModalCtx;
@@ -1915,7 +2560,7 @@ function bindEvents() {
         playerText: ctx.playerText || "",
         dmText: ctx.dmText || "",
       });
-      el.bmModalBackdrop.classList.add("hidden");
+      hideOverlay(el.bmModalBackdrop);
       appState.data = json;
       appState.lastSignature = _oc(json.server, (_v249) => _v249.stateTag) || "";
       renderHeader(json);
@@ -1933,7 +2578,7 @@ function bindEvents() {
     if (!_oc(ctx, (_v251) => _v251.id)) return;
     try {
       const json = await apiPost("/api/bookmarks/delete", { id: ctx.id });
-      el.bmModalBackdrop.classList.add("hidden");
+      hideOverlay(el.bmModalBackdrop);
       appState.data = json;
       appState.lastSignature = _oc(json.server, (_v252) => _v252.stateTag) || "";
       renderHeader(json);
@@ -1947,15 +2592,10 @@ function bindEvents() {
     }
   }));
 
-  el.toggleDiceBtn.addEventListener("click", () => {
-    el.dicePanel.classList.toggle("hidden");
-    el.toggleDiceBtn.classList.toggle("active", !el.dicePanel.classList.contains("hidden"));
-  });
+  el.toggleDiceBtn.addEventListener("click", () => togglePanel(el.dicePanel, el.toggleDiceBtn));
 
   el.toggleOocBtn.addEventListener("click", () => {
-    el.oocPanel.classList.toggle("hidden");
-    el.toggleOocBtn.classList.toggle("active", !el.oocPanel.classList.contains("hidden"));
-    if (!el.oocPanel.classList.contains("hidden")) el.oocInput.focus();
+    togglePanel(el.oocPanel, el.toggleOocBtn, () => el.oocInput.focus());
   });
 
   el.loadSampleBtn.addEventListener("click", () => {
@@ -1999,21 +2639,74 @@ function bindEvents() {
     }
   });
 
+  let draftTimer = null;
+  const queueDraftSave = () => {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraftNow, 400);
+  };
   el.icInput.addEventListener("input", () => {
     autoResizeTextarea();
-    if (appState.data) renderComposerMode(appState.data);
+    queueDraftSave();
+    if (appState.data && isRpChannel()) {
+      const showSampleBefore = !el.loadSampleBtn.classList.contains("hidden");
+      if (showSampleBefore && el.icInput.value.trim()) el.loadSampleBtn.classList.add("hidden");
+    }
   });
+  el.oocInput.addEventListener("input", queueDraftSave);
+  el.icInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      submitMessage();
+    }
+  });
+  el.oocInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      el.icInput.focus();
+    }
+  });
+  window.addEventListener("pagehide", saveDraftNow);
 
   el.sendBtn.addEventListener("click", submitMessage);
 }
 
 // Init & reconnect listeners for mobile hotspot / screen lock recovery
-applyTheme(localStorage.getItem("rp_theme") || "dark");
+(function detectEmbedding() {
+  let embedded = false;
+  try { embedded = window.self !== window.top; } catch (err) { embedded = true; }
+  if (embedded) document.documentElement.classList.add("is-embedded");
+})();
+
+// 手机软键盘：用可视区域高度撑满外壳，输入框始终在键盘上方
+function syncViewportHeight() {
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
+  document.documentElement.style.setProperty("--app-h", `${Math.round(h)}px`);
+  const kb = vv ? Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0)) : 0;
+  document.body.classList.toggle("kb-open", kb > 120);
+  if (vv && vv.offsetTop) window.scrollTo(0, 0);
+}
+syncViewportHeight();
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncViewportHeight);
+  window.visualViewport.addEventListener("scroll", syncViewportHeight);
+}
+window.addEventListener("resize", () => {
+  syncViewportHeight();
+  if (isDesktopRail()) closeRail();
+});
+window.addEventListener("orientationchange", () => setTimeout(syncViewportHeight, 250));
+
+applyTheme(lsGet("rp_theme", "dark"));
 applyLang(appState.lang);
-applyVisual(localStorage.getItem("rp_visual") || "study");
+applyReadingPrefs();
+applyVisual(lsGet("rp_visual", "study"));
 bindEvents();
+restoreDraft(appState.activeChannel);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) {
+  if (document.hidden) {
+    saveDraftNow();
+  } else {
     refreshState(false, true).catch(() => {});
   }
 });
