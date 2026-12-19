@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { cp, mkdir, mkdtemp, rm, readdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-test("HTTP pairing, browser isolation, permissions and revocation", async t => {
+async function scratch(t) {
   // Server bootstrap writes to the workspace. Only ever import a clean throwaway copy.
   const dir = await mkdtemp(join(tmpdir(), "gt-http-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -24,6 +24,77 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
     await cp(join(root, name), join(dir, name), { recursive: true });
   }
   process.env.HOST = "127.0.0.1";
+  return dir;
+}
+
+test("CLI discovery respects explicit files, PATH and user-local installs", async t => {
+  const { resolveAgyBinary } = await import("../web/agy.mjs");
+  const dir = await scratch(t);
+  const folder = join(dir, ".local", "bin");
+  await mkdir(folder, { recursive: true });
+  const exe = join(folder, process.platform === "win32" ? "agy.exe" : "agy");
+  await writeFile(exe, "");
+  assert.equal(resolveAgyBinary({}, dir), exe);
+  assert.equal(resolveAgyBinary({ AGY_BIN: dir, PATH: folder }, join(dir, "other")), exe);
+  assert.equal(resolveAgyBinary({ AGY_BIN: '"' + exe + '"' }, dir), exe);
+});
+
+test("CLI recovery distinguishes late install, failed probes, login and timeout", async t => {
+  const dir = await scratch(t);
+  delete process.env.AGY_BIN;
+  await writeFile(join(dir, "web/agy.mjs"), `
+    export const FALLBACK_MODELS = [];
+    let mode = "missing";
+    export const set = value => mode = value;
+    export const resolveAgyBinary = () => mode === "missing" ? null : "test-cli";
+    export const buildFallbackCapabilities = bin => ({ available: !!bin, bin });
+    export function detectAgyCapabilitiesAsync(bin) {
+      if (mode === "broken") return {bin, available:false, probeError:"spawn test EACCES"};
+      if (mode === "slow") return {bin, available:true, probeError:"ETIMEDOUT"};
+      return buildFallbackCapabilities(bin);
+    }
+    export async function fetchAvailableModelsAsync() {
+      if (mode === "login") throw Error("login required");
+      return mode === "offline" ? [] : [{id:"demo"}];
+    }
+    export async function fetchUsageAsync() {
+      if (mode === "login") throw Error("login required");
+      return [];
+    }
+    export function executeAgyWithRetry() { throw Error("unexpected generation"); }
+  `);
+  const cli = await import(pathToFileURL(join(dir, "web/agy.mjs")));
+  const { createAppServer } = await import(pathToFileURL(join(dir, "web/server.mjs")));
+  const server = createAppServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const base = "http://127.0.0.1:" + server.address().port + "/api/";
+  const state = async () => (await (await fetch(base + "state")).json()).server;
+  const post = async path => (await fetch(base + path, {method:"POST", headers: {"Content-Type":"application/json"}, body:"{}"})).json();
+  const initial = await state();
+  assert.equal(initial.agy.issue, "CLI_NOT_FOUND");
+  assert.equal((await post("setup/agy-login")).installed, false);
+  cli.set("ready");
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 6000;
+    await state();
+    const updated = await state();
+    assert.equal(updated.agy.available, true);
+    assert.notEqual(updated.stateTag, initial.stateTag);
+  } finally {
+    Date.now = now;
+  }
+  for (const [mode, issue] of [["broken","EACCES"], ["slow","CLI_TIMEOUT"],
+    ["offline","MODELS_UNAVAILABLE"], ["login","LOGIN_REQUIRED"], ["ready",null]]) {
+    cli.set(mode);
+    const json = await post("models/refresh");
+    assert.equal(json.server.agy.issue, issue, mode);
+  }
+});
+
+test("HTTP pairing, browser isolation, permissions and revocation", async t => {
+  const dir = await scratch(t);
   // Replace only the scratch CLI adapter. No local credentials, subprocesses or quota.
   await writeFile(join(dir, "web/agy.mjs"), `
     export const FALLBACK_MODELS = [];
@@ -103,6 +174,7 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
   assert.equal((await send("/api/state", mobile)).json.devices, null);
   assert.equal((await send("/api/state", { phone: true })).code, 401);
   assert.equal((await send("/api/doctor", mobile)).code, 403);
+  assert.equal((await send("/api/setup/agy-login", { ...mobile, body: {} })).code, 403);
   assert.equal((await send("/api/ready", mobile)).code, 403);
   assert.equal((await send("/api/mode", { ...mobile, body: { executionMode: "agent" } })).code, 403);
   assert.equal((await send("/api/sessions/fork", { ...mobile, body: { sourceCampaignId: "missing" } })).code, 404);

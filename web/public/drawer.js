@@ -1,4 +1,24 @@
-import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.3";
+import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.4";
+
+export function cliHelp(agy, admin) {
+  const code = agy.issue || (!agy.available ? (agy.bin ? "CLI_PROBE_FAILED" : "CLI_NOT_FOUND") : "");
+  if (!code) return "";
+  if (!admin) return '<div class="notice is-warn">' + escapeHtml(t("agyMissingRemoteSub")) + '</div>';
+  const missing = code === "CLI_NOT_FOUND";
+  const login = code === "LOGIN_REQUIRED";
+  const key = missing ? "cliFind" : login ? "cliLogin" : code === "CLI_TIMEOUT" ? "cliSlow" :
+    code === "AGY_BIN_INVALID" ? "cliPath" : code === "MODELS_UNAVAILABLE" ? "cliModels" : "cliFail";
+  const command = login ? "agy login" : code === "MODELS_UNAVAILABLE" ? "agy models" : "agy --version";
+  const local = agy.windows ? '& "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" ' + command.slice(4) : "";
+  return `<section class="notice is-warn cli-help" role="status">
+    <div class="notice-title">${escapeHtml(t(key))} · ${escapeHtml(code)}</div>
+    <div class="notice-body">${escapeHtml(t(key + "Sub"))}</div>
+    <code>${command}</code>
+    ${local ? `<div class="notice-body">${escapeHtml(t("cliPowerShell"))}</div><code>${escapeHtml(local)}</code>` : ""}
+    ${missing ? `<div><a class="btn-xs solid" href="https://antigravity.google/docs/getting-started/?tab=cli" target="_blank" rel="noopener noreferrer">${escapeHtml(t("cliInstall"))} ↗</a></div>` : ""}
+    <details><summary>${escapeHtml(t("cliAgent"))}</summary><p>GravityTavern · ${escapeHtml(code)} · ${escapeHtml(t("cliPrompt"))}</p></details>
+  </section>`;
+}
 
 function svgIcon(id) {
   return `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -1477,11 +1497,10 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       <div class="info-block">
         <div class="info-head">
           <h3>${svgIcon("i-console")}${escapeHtml(t("sysStatus"))}</h3>
-          <span class="module-tag ${agy.available ? "ok" : "bad"}">${escapeHtml(agy.available ? t("statusReady") : t("statusNotReady"))}</span>
+          <span class="module-tag ${agy.available && !agy.issue ? "ok" : "bad"}">${escapeHtml(agy.available && !agy.issue ? t("statusReady") : t("statusNotReady"))}</span>
         </div>
         <div class="info-sub">GravityTavern v${escapeHtml(server.manifestVersion || server.version || "4.x")} · ${escapeHtml(tr("modelsCount", { n: (data.models || []).length }))} ${sourceTag(modelSrc)}</div>
-        ${!agy.available && agy.probeError ? `<div class="info-sub">${escapeHtml(agy.probeError)}</div>` : ""}
-        ${!agy.available && isLocalAdmin ? `<button class="action-btn" id="drawerAgyAuthBtn" type="button">${svgIcon("i-user")}${escapeHtml(t("agyLaunchLogin"))}</button>` : ""}
+        ${cliHelp(agy, isLocalAdmin)}
         <button class="action-btn" id="refreshModelsBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("modelRefresh"))}</button>
         <button class="action-btn" id="resetConvBtn" type="button">${svgIcon("i-rewrite")}重置当前跑团上下文（从档案无缝续接）</button>
       </div>
@@ -1517,12 +1536,6 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     _oc(document.getElementById("openConnectFromSys"), (b) => b.addEventListener("click", () => {
       if (openConnectPanel) openConnectPanel();
     }));
-    _oc(document.getElementById("drawerAgyAuthBtn"), (b) => b.addEventListener("click", async () => {
-      try {
-        const json = await apiPost("/api/setup/agy-login", {});
-        showToast(json.message);
-      } catch (err) { showToast(err.message); }
-    }));
     _oc(document.getElementById("runDoctorBtn"), (b) => b.addEventListener("click", startDoctor));
     _oc(document.getElementById("checkUsageBtn"), (b) => b.addEventListener("click", startUsageQuery));
     _oc(document.getElementById("stopUsageBtn"), (b) => b.addEventListener("click", stopUsageQuery));
@@ -1535,8 +1548,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         onStateUpdate(json, null, false);
         showToast(json.message || t("modelRefresh"));
       } catch (err) {
-        showToast(err.message);
-        rerenderSystem();
+        b.disabled = false;
+        b.textContent = err.message + " · " + t("cliNetwork");
       }
     }));
     _oc(document.getElementById("resetConvBtn"), (b) => b.addEventListener("click", async () => {

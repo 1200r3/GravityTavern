@@ -155,21 +155,11 @@ async function promptInteractiveCliAuth(doctor) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return;
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
-    if (!doctor.agy?.ok && process.platform === "win32") {
-      const ans = await rl.question("\n[?] 未检测到 agy CLI，是否立即运行官方命令安装 Antigravity CLI？(Y/n): ");
-      if (!ans.trim() || /^y(es)?$/i.test(ans.trim())) {
-        spawnSync(
-          "powershell.exe",
-          ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"],
-          { stdio: "inherit" }
-        );
-      }
-    }
-    const postCheck = await runDoctorChecks({ skipPortCheck: true });
+    const postCheck = doctor;
     if (postCheck.agy?.ok && postCheck.authStatus === "required") {
-      const ans = await rl.question("\n[?] 检测到 agy CLI 尚未登录 Google 账号，是否现在在当前窗口运行 `agy` 完成授权登录？(Y/n): ");
+      const ans = await rl.question("\n[?] 检测到 agy CLI 尚未登录 Google 账号，是否现在在当前窗口运行 `agy login` 完成授权登录？(Y/n): ");
       if (!ans.trim() || /^y(es)?$/i.test(ans.trim())) {
-        spawnSync(postCheck.agy.bin, [], { stdio: "inherit" });
+        spawnSync(postCheck.agy.bin, ["login"], { stdio: "inherit" });
       }
     }
   } finally {
@@ -212,7 +202,7 @@ async function main() {
 
   if (args.installAgy && process.platform === "win32") {
     const preDoc = await runDoctorChecks({ skipPortCheck: true });
-    if (!preDoc.agy?.ok) {
+    if (!preDoc.agy?.bin && !process.env.AGY_BIN) {
       spawnSync(
         "powershell.exe",
         ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"],
@@ -222,13 +212,17 @@ async function main() {
   }
 
   let doc = await runDoctorChecks({ skipPortCheck: true });
-  if (!doc.agy?.ok || doc.authStatus === "required") {
+  if (!doc.agy?.ok) {
+    console.warn(doc.agy?.bin
+      ? "CLI 启动失败，请检查 agy --version、执行权限和安全软件，再重新检测。"
+      : "未找到 CLI。已安装请检查 PATH 或 AGY_BIN 并重启。未安装请访问 https://antigravity.google/docs/getting-started/?tab=cli");
+  } else if (doc.authStatus === "required") {
     await promptInteractiveCliAuth(doc);
     doc = await runDoctorChecks({ skipPortCheck: true });
   }
 
   const login = doc.authStatus === "verified" ? "已授权" : doc.authStatus === "required" ? "待登录" : "暂未确认，可先打开本机酒馆";
-  console.log(`[4/4] 环境体检完成: Node ${doc.node.version} | agy=${doc.agy.ok ? "已安装" : "未安装"} | 登录=${login}`);
+  console.log(`[4/4] 环境体检完成: Node ${doc.node.version} | agy=${doc.agy.ok ? "已安装" : "未就绪"} | 登录=${login}`);
   console.log("======================================================");
 
   if (!args.noLaunch) {
