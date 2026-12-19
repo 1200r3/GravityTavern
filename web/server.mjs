@@ -9,7 +9,8 @@ import http from "node:http";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
+import { probes } from "./probes.mjs";
+import { networkUrls, createAddressPicker, decideRequest, trustedRequest } from "./lan.mjs";
 import crypto from "node:crypto";
 import readline from "node:readline";
 import zlib from "node:zlib";
@@ -20,10 +21,6 @@ import {
   FALLBACK_MODELS,
   resolveAgyBinary,
   buildFallbackCapabilities,
-  detectAgyCapabilitiesAsync,
-  fetchAvailableModels,
-  fetchAvailableModelsAsync,
-  fetchUsageAsync,
   executeAgyWithRetry,
 } from "./agy.mjs";
 import {
@@ -83,7 +80,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "..");
 const PUBLIC_DIR = path.join(__dirname, "public");
-const APP_VERSION = "4.0";
+const manifest = await readLocalManifest(ROOT_DIR);
+const APP_VERSION = manifest.version;
 
 const PORT = Number.parseInt(process.env.PORT || "3210", 10);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -203,12 +201,18 @@ let cachedBookmarks = loadBookmarksMeta();
 const initialAgyBin = resolveAgyBinary();
 let agyCaps = buildFallbackCapabilities(initialAgyBin);
 let availableModels = [...FALLBACK_MODELS];
+let modelSource = "fallback";
+async function refreshModels(bin, force = false) {
+  const result = await probes.models(bin, force);
+  availableModels = result.value;
+  modelSource = result.source;
+}
 if (initialAgyBin) {
-  detectAgyCapabilitiesAsync(initialAgyBin).then((caps) => {
-    if (caps && caps.available) agyCaps = caps;
-  }).catch(() => {});
-  fetchAvailableModelsAsync(initialAgyBin).then((list) => {
-    if (Array.isArray(list) && list.length > 0) availableModels = list;
+  probes.capabilities(initialAgyBin).then(caps => {
+    if (caps.available) {
+      agyCaps = caps;
+      return refreshModels(initialAgyBin);
+    }
   }).catch(() => {});
 }
 
@@ -344,25 +348,8 @@ function parsePlayerInputSections(body) {
   return { ic, ooc };
 }
 
-function getNetworkUrls(port) {
-  const nets = os.networkInterfaces();
-  const urls = [];
-  for (const [ifaceName, addrs] of Object.entries(nets)) {
-    if (!addrs) continue;
-    for (const addr of addrs) {
-      if (addr.family !== "IPv4" || addr.internal) continue;
-      const isHotspot = addr.address.startsWith("192.168.137.");
-      urls.push({
-        iface: ifaceName,
-        ip: addr.address,
-        url: `http://${addr.address}:${port}`,
-        isHotspot,
-      });
-    }
-  }
-  urls.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot));
-  return urls;
-}
+const getNetworkUrls = port => networkUrls(port, HOST);
+const pickAddress = createAddressPicker();
 
 async function snapshotEditableMdFiles() {
   const dirs = [
@@ -495,6 +482,7 @@ async function collectWorkspaceState(req = null) {
     .update(JSON.stringify(archives.map((a) => [a.filename, a.turnCount, a.sizeBytes])))
     .update("\0")
     .update(JSON.stringify(checkpoints))
+    .update(JSON.stringify([modelSource, availableModels, lastTurnStats, agyCaps.available, activeJobId]))
     .update("\0")
     .update(JSON.stringify(isLocalAdmin ? {
       pending: devSnap.pending.map((p) => [p.id, p.name, p.ip]),
@@ -528,11 +516,12 @@ async function collectWorkspaceState(req = null) {
     campaigns: cachedCampaigns,
     chats: cachedChats,
     models: availableModels,
+    modelSource,
     devices: isLocalAdmin ? devSnap : null,
     server: {
       version: APP_VERSION,
-      manifestVersion: (await readLocalManifest(ROOT_DIR)).version,
-      updateRepo: cachedSession.updateRepo || (await readLocalManifest(ROOT_DIR)).githubRepo || "",
+      manifestVersion: APP_VERSION,
+      updateRepo: cachedSession.updateRepo || manifest.githubRepo || "",
       signature,
       stateTag,
       isLocalAdmin,
@@ -554,7 +543,7 @@ async function collectWorkspaceState(req = null) {
       executionMode: cachedSession.executionMode || "tavern",
       lengthMode: cachedSession.lengthMode || "epic",
       activeChannel: cachedSession.activeChannel || "rp:default",
-      agy: agyCaps,
+      agy: isLocalAdmin ? agyCaps : { available: agyCaps.available, assumedFallback: agyCaps.assumedFallback },
       urls: getNetworkUrls(PORT),
       localUrl: `http://localhost:${PORT}`,
     },
@@ -656,11 +645,8 @@ function readJsonBody(req, maxBytes = 512 * 1024) {
 async function ensureAgyReady() {
   if (!agyCaps.available) {
     const bin = resolveAgyBinary();
-    agyCaps = await detectAgyCapabilitiesAsync(bin);
-    if (agyCaps.available) {
-      const list = await fetchAvailableModelsAsync(agyCaps.bin);
-      if (Array.isArray(list) && list.length > 0) availableModels = list;
-    }
+    agyCaps = await probes.capabilities(bin);
+    if (agyCaps.available) refreshModels(bin).catch(() => {});
   }
   return agyCaps.available;
 }
@@ -932,18 +918,6 @@ function startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw }) {
         }
       }
 
-      let quotaHint = "";
-      if (agyCaps.available) {
-        try {
-          const rows = await fetchUsageAsync(agyCaps.bin);
-          const sel = String(cachedSession.selectedModel || "").toLowerCase();
-          const matchRow = rows.find((r) => (sel.includes("claude") ? /claude|opus|sonnet/i.test(r.pool) : /gemini/i.test(r.pool))) || rows[0];
-          if (matchRow) quotaHint = `${matchRow.pool} 剩余 ${matchRow.remaining}`;
-        } catch {
-          // ignore usage probe error
-        }
-      }
-
       lastTurnStats = {
         turn: nextTurn,
         model: cachedSession.selectedModel || null,
@@ -951,13 +925,26 @@ function startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw }) {
         usage,
         elapsedMs,
         stateApplied,
-        quotaHint,
+        quotaHint: "",
       };
 
       if (camp) {
         const campDir = getCampaignDir(camp.id);
         await snapshotLiveCampaignToDir(ROOT_DIR, campDir);
         await createTurnCheckpoint(ROOT_DIR, campDir, nextTurn);
+      }
+      // Never hold the turn lock or delay a checkpoint for quota telemetry.
+      const stats = lastTurnStats;
+      if (agyCaps.available) {
+        setImmediate(async () => {
+          const result = await probes.usage(agyCaps.bin);
+          if (lastTurnStats !== stats || result.usageStatus !== "ok") return;
+          const family = /^(gemini|claude)/i.exec(stats.model || "")?.[1]?.toLowerCase();
+          const matches = family ? result.rows.filter(r => r.pool.toLowerCase().includes(family)) : [];
+          if (matches.length === 1 && matches[0].remaining) {
+            stats.quotaHint = matches[0].pool + " 剩余 " + matches[0].remaining;
+          }
+        });
       }
     } catch (err) {
       lastError = err.message;
@@ -996,6 +983,12 @@ async function switchActiveRpCampaign(targetId) {
 }
 
 async function handleApiRequest(req, res, pathname, urlObj) {
+  if (req.method === "GET" && pathname === "/api/ready") {
+    if (!isLoopbackRequest(req)) return sendJson(res, 403, { ok: false, error: "仅电脑本机可检查服务就绪状态" });
+    res.setHeader("X-Gravity-Tavern", "ready");
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (req.method === "GET" && pathname === "/api/state") {
     const clientSig = urlObj?.searchParams?.get("sig") || "";
     const state = await collectWorkspaceState(req);
@@ -1022,8 +1015,14 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 503, { ok: false, error: "agy 未就绪" });
       return;
     }
-    const rows = await fetchUsageAsync(agyCaps.bin);
-    sendJson(res, 200, { ok: true, rows });
+    const usage = await probes.usage(agyCaps.bin);
+    if (usage.source === "fallback") {
+      const timeout = usage.usageStatus === "timeout";
+      sendJson(res, timeout ? 504 : 503, { ok: false, usageStatus: usage.usageStatus,
+        authStatus: usage.authStatus, error: timeout ? "额度查询超时，稍后重试" : "额度暂不可用" });
+      return;
+    }
+    sendJson(res, 200, { ok: true, ...usage });
     return;
   }
 
@@ -1288,8 +1287,9 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       return;
     }
     const urls = getNetworkUrls(PORT);
-    const preferred = urls.find((u) => u.isHotspot) || urls[0] || { url: `http://localhost:${PORT}`, isHotspot: false };
-    const svg = renderQrSvg(preferred.url, { margin: 2 });
+    const preferred = pickAddress(urls);
+    if (!preferred) return sendJson(res, 503, { ok: false, error: "请连接热点或局域网后重试" });
+    const svg = renderQrSvg(preferred.url);
     sendJson(res, 200, { ok: true, primaryUrl: preferred.url, urls, svg });
     return;
   }
@@ -1675,6 +1675,9 @@ async function handleApiRequest(req, res, pathname, urlObj) {
 
   if (req.method === "POST" && pathname === "/api/mode") {
     const body = await readJsonBody(req);
+    if (body.executionMode === "agent" && cachedSession.executionMode !== "agent" && !isLoopbackRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: "请在电脑端启用 Agent 工具模式" });
+    }
     const patch = {};
     if (body.executionMode === "tavern" || body.executionMode === "agent") {
       patch.executionMode = body.executionMode;
@@ -1690,11 +1693,12 @@ async function handleApiRequest(req, res, pathname, urlObj) {
 
   if (req.method === "POST" && pathname === "/api/models/refresh") {
     const bin = resolveAgyBinary();
-    agyCaps = await detectAgyCapabilitiesAsync(bin);
-    const list = await fetchAvailableModelsAsync(agyCaps.bin);
-    if (Array.isArray(list) && list.length > 0) availableModels = list;
+    agyCaps = await probes.capabilities(bin, true);
+    await refreshModels(bin, true);
     const state = await collectWorkspaceState(req);
-    sendJson(res, 200, { ok: true, message: `已刷新 ${availableModels.length} 个模型`, ...state });
+    const message = modelSource === "live" ? "已刷新 " + availableModels.length + " 个模型" :
+      modelSource === "cache" ? "暂用上次模型列表" : "暂用内置列表，模型可用性待确认";
+    sendJson(res, 200, { ok: true, message, ...state });
     return;
   }
 
@@ -1876,7 +1880,11 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       return;
     }
     const body = await readJsonBody(req);
-    const sourceCamp = (body.sourceCampaignId && cachedCampaigns.find((c) => c.id === body.sourceCampaignId)) || getActiveCampaign();
+    const sourceCamp = body.sourceCampaignId === undefined ? getActiveCampaign() :
+      cachedCampaigns.find(c => c.id === body.sourceCampaignId);
+    if (body.targetTurn !== undefined && (!Number.isSafeInteger(body.targetTurn) || body.targetTurn < 0)) {
+      return sendJson(res, 400, { ok: false, error: "请选择非负整数回合" });
+    }
     if (!sourceCamp) {
       sendJson(res, 404, { ok: false, error: "未找到要分叉的原存档" });
       return;
@@ -2385,7 +2393,6 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     }
 
     const thread = cachedChats.find((c) => c.id === threadId) || cachedChats[0];
-    rememberClientMsgId(clientMsgId);
 
     if (thread.messages.length === 0 && thread.id !== "chat:default" && thread.title.startsWith("💬 新对话")) {
       thread.title = `💬 ${text.slice(0, 14)}${text.length > 14 ? "…" : ""}`;
@@ -2409,6 +2416,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       .join(" | ");
 
     const jobId = startChatBackgroundJob({ thread, text, pcs, npcs, world, filesHint });
+    rememberClientMsgId(clientMsgId);
     const initialState = await collectWorkspaceState(req);
     sendJson(res, 200, { ok: true, accepted: true, jobId, ...initialState });
     return;
@@ -2447,7 +2455,6 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       if (camp && camp.id !== getActiveCampaign()?.id) {
         await switchActiveRpCampaign(camp.id);
       }
-      rememberClientMsgId(clientMsgId);
 
       const prevDmRaw = await safeReadFile(PATHS.dmOutput, "");
       const prevStateRaw = await safeReadFile(PATHS.currentState, "");
@@ -2464,6 +2471,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       await writeAtomicFile(PATHS.playerInput, inputMd);
 
       const jobId = startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw });
+      rememberClientMsgId(clientMsgId);
       const initialState = await collectWorkspaceState(req);
       sendJson(res, 200, { ok: true, accepted: true, jobId, turn: nextTurn, ...initialState });
     } catch (err) {
@@ -2531,19 +2539,20 @@ function recordLanRequest(req, pathname, status, ms) {
   if (recentLanLogs.length > 40) recentLanLogs.length = 40;
 }
 
-const notifiedTerminalPendingIds = new Set();
-
 function notifyTerminalPending(pending) {
-  if (!pending || notifiedTerminalPendingIds.has(pending.id)) return;
-  notifiedTerminalPendingIds.add(pending.id);
-  console.log("");
-  console.log("======================================================");
-  console.log(`  🔐 收到新设备接入请求: ${pending.name} (${pending.ip})`);
-  console.log("  👉 可在此命令行直接输入指令并按回车（或在电脑弹窗点击）：");
-  console.log("     y = ⭐ 永久授权该手机（同设备免重扫）");
-  console.log("     o = 仅本次会话允许");
-  console.log("     n = 拒绝本次接入");
-  console.log("======================================================");
+  if (!pending || pending.notified) return;
+  pending.notified = true;
+  const n = pending.number;
+  console.log("\n🔐 申请 #" + n + " · " + pending.name + " (" + pending.ip + ") · 配对码 " + pending.pairCode);
+  console.log("核对手机配对码后按回车确认：o " + n + " 仅本次 | y " + n + " 记住浏览器 | n " + n + " 拒绝");
+}
+
+// Serialize only admission, never the background generation or status polling.
+let admission = Promise.resolve();
+function admit(req, res, pathname, url) {
+  const next = admission.then(() => handleApiRequest(req, res, pathname, url));
+  admission = next.catch(() => {});
+  return next;
 }
 
 function createAppServer() {
@@ -2554,6 +2563,7 @@ function createAppServer() {
       recordLanRequest(req, reqPath, res.statusCode, Date.now() - reqStart);
     });
     try {
+      if (!trustedRequest(req)) return sendJson(res, 403, { ok: false, error: "请从酒馆本机或局域网地址访问" });
       const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
       const pathname = decodeURIComponent(url.pathname);
       reqPath = pathname;
@@ -2602,7 +2612,7 @@ function createAppServer() {
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
-            "Set-Cookie": `lrp_pending=${encodeURIComponent(pending.id)}; HttpOnly; SameSite=Lax; Path=/`,
+            "Set-Cookie": `lrp_pending=${pending.id}.${pending.secret}; HttpOnly; SameSite=Lax; Path=/`,
           });
           res.end(deviceManager.renderWaitingHtml(pending));
           return;
@@ -2610,7 +2620,11 @@ function createAppServer() {
       }
 
       if (pathname.startsWith("/api/")) {
-        await handleApiRequest(req, res, pathname, url);
+        if (req.method === "POST" && ["/api/chat", "/api/turn", "/api/sessions/fork"].includes(pathname)) {
+          await admit(req, res, pathname, url);
+        } else {
+          await handleApiRequest(req, res, pathname, url);
+        }
       } else {
         await handleStaticRequest(req, res, pathname);
       }
@@ -2629,11 +2643,8 @@ function createAppServer() {
 
 function printStartupBanner(selectedIndex = 0) {
   const urls = getNetworkUrls(PORT);
-  const defaultIdx = urls.findIndex((u) => u.isHotspot);
-  const idx = selectedIndex > 0 && selectedIndex <= urls.length
-    ? selectedIndex - 1
-    : (defaultIdx >= 0 ? defaultIdx : 0);
-  const preferred = urls[idx] || null;
+  const preferred = pickAddress(urls, selectedIndex);
+  const idx = urls.indexOf(preferred);
   console.log("");
   console.log("======================================================");
   console.log(`  🌌 引力酒馆 · GravityTavern v${APP_VERSION} 服务已启动`);
@@ -2649,7 +2660,7 @@ function printStartupBanner(selectedIndex = 0) {
     if (preferred) {
       try {
         console.log(`\n  当前二维码地址 [${idx + 1}]: ${preferred.url}`);
-        console.log(renderQrTerminal(preferred.url, { margin: 2 }));
+        console.log(renderQrTerminal(preferred.url));
       } catch {
         // ignore QR print error
       }
@@ -2658,16 +2669,16 @@ function printStartupBanner(selectedIndex = 0) {
       console.log(`  💡 若未开热点改用 Wi-Fi，可输入编号 (1~${urls.length}) 回车切换二维码`);
     }
   } else {
-    console.log("  暂未检测到局域网/热点 IPv4 地址，请先开启电脑移动热点。");
+    console.log("  本机可直接使用。手机接入可连接同一局域网或电脑热点，输入 qr 回车刷新。");
   }
   console.log("------------------------------------------------------");
   if (agyCaps.available) {
-    console.log(`  agy CLI  : 已就绪 (${agyCaps.bin}) · 可用模型 ${availableModels.length} 个`);
+    console.log("  agy CLI  : 已检测到 · 模型来源 " + modelSource);
   } else {
     console.log(`  agy CLI  : ⚠️ 未就绪 (${agyCaps.probeError || "未找到"})`);
   }
   console.log("======================================================");
-  console.log("  命令行指令: [1~9]=切换扫码网址 | [y]=永久授权手机 | [o]=仅本次 | [n]=拒绝 | Ctrl+C=退出");
+  console.log("  数字切换地址 | qr 刷新 | y 记住浏览器 | o 仅本次 | n 拒绝 | Ctrl+C 退出");
   console.log("");
 }
 
@@ -2681,34 +2692,9 @@ function attachTerminalCommandLoop(server) {
       printStartupBanner(Number.parseInt(cmd, 10));
       return;
     }
-    const snap = deviceManager.getSnapshot();
-    const pending = snap.pending || [];
-    if (cmd === "y" || cmd === "yes" || cmd === "o" || cmd === "once") {
-      if (pending.length === 0) {
-        console.log("  ℹ️ 当前没有待授权的手机请求。");
-        return;
-      }
-      const perm = cmd === "y" || cmd === "yes";
-      const target = pending[0];
-      const dev = await deviceManager.approvePending(target.id, { permanent: perm });
-      if (dev) {
-        console.log(`  ✅ ${perm ? "已永久授权" : "已仅本次允许"}设备「${dev.name} (${dev.ip})」，手机端将在 1 秒内自动跳转进入酒馆！`);
-      }
-      return;
-    }
-    if (cmd === "n" || cmd === "no") {
-      if (pending.length === 0) {
-        console.log("  ℹ️ 当前没有待授权的手机请求。");
-        return;
-      }
-      const target = pending[0];
-      deviceManager.denyPending(target.id);
-      console.log(`  ✖ 已拒绝设备「${target.name} (${target.ip})」接入。`);
-      return;
-    }
-    if (cmd === "qr") {
-      printStartupBanner(0);
-    }
+    if (cmd === "qr") return printStartupBanner();
+    try { console.log(await decideRequest(deviceManager, cmd)); }
+    catch (_err) { console.log("授权保存失败，请检查本机写入权限后重试。"); }
   });
   server.on("close", () => rl.close());
   return rl;

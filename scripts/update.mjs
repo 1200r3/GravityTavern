@@ -170,12 +170,12 @@ async function extractZipToDir(zipPath, destDir) {
       [
         "-NoProfile",
         "-Command",
-        `Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`,
+        "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:GT_ZIP, $env:GT_DEST)",
       ],
-      { encoding: "utf8", windowsHide: true }
+      { encoding: "utf8", windowsHide: true, env: { ...process.env, GT_ZIP: zipPath, GT_DEST: destDir } }
     );
     if (res.status !== 0) {
-      throw new Error(`解压更新包失败: ${res.stderr || res.stdout}`);
+      throw new Error(`解压更新包失败: ${res.error?.message || res.stderr || res.stdout}`);
     }
     return;
   }

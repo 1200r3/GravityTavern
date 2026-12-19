@@ -11,6 +11,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { generateAppIcons } from "./gen-icon.mjs";
+import { createRequire } from "node:module";
+import { createDeviceManager } from "../web/devices.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -71,6 +73,9 @@ async function copyFilteredDir(srcDir, dstDir, relBase = "") {
     if (ent.name.startsWith(".web_")) continue;
     if (ent.name.endsWith(".tmp") || ent.name.endsWith(".log")) continue;
     const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
+    if (rel.startsWith("modules/") && rel !== "modules/.gitkeep") continue;
+    if (rel.startsWith("presets/") && !["presets/default-anti-godmod.json", "presets/coc-immersive-keeper.json"].includes(rel)) continue;
+    if (ent.name === "node_modules" || ent.name.startsWith(".env") || ent.name.endsWith(".test.mjs")) continue;
     if (rel === "web/public/preview.html") continue;
 
     const src = path.join(srcDir, ent.name);
@@ -83,8 +88,27 @@ async function copyFilteredDir(srcDir, dstDir, relBase = "") {
   }
 }
 
-async function verifyCleanReleaseTree(releaseDir) {
+// Acorn is a build-only tool. Install outside the release tree with npm install --no-save acorn@8.
+export function verifyBrowserSyntax(source, name, sourceType = "module") {
+  const require = createRequire(import.meta.url);
+  if (/\?\.|\?\?|\bcatch\s*\{/.test(source)) throw new Error(name + ": ES2018 compatibility violation");
+  try {
+    require("acorn").parse(source, { ecmaVersion: 2018, sourceType });
+  } catch (error) {
+    throw new Error(name + ": ES2018 check failed. Install build-only acorn@8. " + error.message);
+  }
+}
+
+function checkInline(html, name) {
+  for (const [, source] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    if (source.trim()) verifyBrowserSyntax(source, name, "script");
+  }
+}
+
+export async function verifyCleanReleaseTree(releaseDir) {
   const leaks = [];
+  const waiting = createDeviceManager("").renderWaitingHtml({ name: "demo", ip: "demo", id: "demo", secret: "demo", number: 1, pairCode: "1234" });
+  checkInline(waiting, "device waiting page");
   for (const sub of FORBIDDEN_SUBDIRS) {
     const checkPath = path.join(releaseDir, ...sub.split("/"));
     if (fs.existsSync(checkPath)) {
@@ -97,6 +121,9 @@ async function verifyCleanReleaseTree(releaseDir) {
     for (const ent of entries) {
       const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
       const full = path.join(dir, ent.name);
+      if (ent.isSymbolicLink() || /^\.env(?:\.|$)/i.test(ent.name) ||
+          /^(?:node_modules|\.git|\.backup-pre-update)$/i.test(ent.name) ||
+          (rel.startsWith("modules/") && rel !== "modules/.gitkeep")) leaks.push("Unexpected release entry: " + rel);
       if (FORBIDDEN_BASENAMES.has(ent.name) || ent.name.startsWith(".web_")) {
         leaks.push(`Forbidden state file leaked: ${rel}`);
       }
@@ -104,6 +131,11 @@ async function verifyCleanReleaseTree(releaseDir) {
         await walk(full, rel);
       } else if (ent.isFile() && /\.(md|json|mjs|js|html|css|ps1|sh|bat)$/i.test(ent.name)) {
         const txt = await fsp.readFile(full, "utf8");
+        if (rel.startsWith("web/public/") && rel.endsWith(".js")) verifyBrowserSyntax(txt, rel);
+        if (rel.startsWith("web/public/") && rel.endsWith(".html")) checkInline(txt, rel);
+        if (/\b(?:sk-[a-zA-Z0-9_-]{32,}|gh[pousr]_[a-zA-Z0-9]{30,})\b|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|\/(?:Users|home)\/[^/\s]+\//.test(txt)) {
+          leaks.push("Possible credential or personal path: " + rel);
+        }
         if (/[A-Z]:\\Users\\[^\\/:*?"<>|\r\n]+/i.test(txt)) {
           leaks.push(`Local user OS path found in ${rel}`);
         }
@@ -118,10 +150,10 @@ async function verifyCleanReleaseTree(releaseDir) {
 }
 
 export async function buildCleanRelease(outBaseDir = path.join(ROOT_DIR, "dist")) {
-  await generateAppIcons(ROOT_DIR);
-
   const releaseDir = path.join(outBaseDir, "GravityTavern");
-  const zipPath = path.join(outBaseDir, "GravityTavern-v4.0-zero-dep.zip");
+  const { version } = JSON.parse(await fsp.readFile(path.join(ROOT_DIR, "tavern.manifest.json"), "utf8"));
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid manifest version");
+  const zipPath = path.join(outBaseDir, "GravityTavern-v" + version.replace(/\.0$/, "") + "-zero-dep.zip");
   await fsp.rm(releaseDir, { recursive: true, force: true });
   await fsp.rm(zipPath, { force: true });
   await fsp.mkdir(releaseDir, { recursive: true });
@@ -133,12 +165,7 @@ export async function buildCleanRelease(outBaseDir = path.join(ROOT_DIR, "dist")
     }
   }
 
-  // Only include clean app-icon.ico from assets/ (explicitly exclude assets/avatars/)
-  const icoSrc = path.join(ROOT_DIR, "assets", "app-icon.ico");
-  if (fs.existsSync(icoSrc)) {
-    await fsp.mkdir(path.join(releaseDir, "assets"), { recursive: true });
-    await fsp.copyFile(icoSrc, path.join(releaseDir, "assets", "app-icon.ico"));
-  }
+  await generateAppIcons(releaseDir);
 
   for (const file of ALLOW_FILES) {
     const src = path.join(ROOT_DIR, file);
@@ -156,12 +183,25 @@ export async function buildCleanRelease(outBaseDir = path.join(ROOT_DIR, "dist")
       [
         "-NoProfile",
         "-Command",
-        `Compress-Archive -Path '${releaseDir.replace(/'/g, "''")}\\*' -DestinationPath '${zipPath.replace(/'/g, "''")}' -Force`,
+        // Windows PowerShell 5 may emit backslashes from CreateFromDirectory.
+        // Explicit entry names also work with macOS and Linux archive readers.
+        `$ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $root = [IO.Path]::GetFullPath($env:GT_STAGE)
+        $archive = [IO.Compression.ZipFile]::Open($env:GT_ZIP, 'Create')
+        try {
+          foreach ($file in [IO.Directory]::EnumerateFiles($root, '*', 'AllDirectories')) {
+            $name = $file.Substring($root.Length + 1).Replace([char]92, [char]47)
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file, $name)
+          }
+        } finally { $archive.Dispose() }`,
       ],
-      { encoding: "utf8", windowsHide: true }
+      { encoding: "utf8", windowsHide: true, env: { ...process.env, GT_STAGE: releaseDir, GT_ZIP: zipPath } }
     );
     if (res.status === 0 && fs.existsSync(zipPath)) {
       createdZip = zipPath;
+    } else {
+      throw new Error(res.error?.message || res.stderr || "ZIP creation failed");
     }
   }
 

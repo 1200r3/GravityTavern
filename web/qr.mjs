@@ -276,13 +276,11 @@ function buildQrMatrix(text) {
     const fmt = computeFormatBits(maskIdx);
     for (let i = 0; i < 15; i += 1) {
       const bit = (fmt >> i) & 1;
-      if (i < 6) mat[8][i] = bit;
-      else if (i < 8) mat[8][i + 1] = bit;
-      else mat[8][size - 15 + i] = bit;
-
-      if (i < 8) mat[size - 1 - i][8] = bit;
-      else if (i === 8) mat[7][8] = bit;
-      else mat[14 - i][8] = bit;
+      // Bit 0 starts above the left finder intersection. Skip timing row/column 6.
+      if (i < 8) mat[i < 6 ? i : i + 1][8] = bit;
+      else mat[8][i === 8 ? 7 : 14 - i] = bit;
+      if (i < 8) mat[8][size - 1 - i] = bit;
+      else mat[size - 15 + i][8] = bit;
     }
 
     // Rule 1 + light rule 4 penalty
@@ -324,7 +322,7 @@ function buildQrMatrix(text) {
   return best.mat;
 }
 
-export function renderQrSvg(text, { margin = 2 } = {}) {
+export function renderQrSvg(text, { margin = 4 } = {}) {
   const mat = buildQrMatrix(text);
   const size = mat.length;
   const full = size + margin * 2;
@@ -339,7 +337,7 @@ export function renderQrSvg(text, { margin = 2 } = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" shape-rendering="crispEdges"><rect width="${full}" height="${full}" fill="#ffffff"/><g fill="#111111">${rects.join("")}</g></svg>`;
 }
 
-export function renderQrTerminal(text, { margin = 2, ansi = Boolean(process.stdout?.isTTY) } = {}) {
+export function renderQrTerminal(text, { margin = 4, ansi = Boolean(process.stdout?.isTTY) } = {}) {
   const mat = buildQrMatrix(text);
   const size = mat.length;
   const total = size + margin * 2;
@@ -350,7 +348,7 @@ export function renderQrTerminal(text, { margin = 2, ansi = Boolean(process.stdo
     return mat[rr][cc] === 1 ? 1 : 0;
   };
   const lines = [];
-  if (ansi) {
+  if (ansi && (!process.stdout.columns || process.stdout.columns > 2 * total + 2)) {
     // Two ASCII spaces with crisp black/white ANSI backgrounds preserve 1:1 module aspect ratio across CJK Windows fonts
     const WHITE = "\x1b[107m  \x1b[0m";
     const BLACK = "\x1b[40m  \x1b[0m";

@@ -5,37 +5,18 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import net from "node:net";
-import os from "node:os";
+import { networkUrls } from "./lan.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  resolveAgyBinary,
-  detectAgyCapabilitiesAsync,
-  fetchAvailableModelsAsync,
-  fetchUsageAsync,
-} from "./agy.mjs";
+import { resolveAgyBinary } from "./agy.mjs";
+import { probes } from "./probes.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "..");
 
 export function getLanUrls(port = 3210) {
-  const nets = os.networkInterfaces();
-  const urls = [];
-  for (const [iface, addrs] of Object.entries(nets)) {
-    if (!addrs) continue;
-    for (const addr of addrs) {
-      if (addr.family !== "IPv4" || addr.internal) continue;
-      urls.push({
-        iface,
-        ip: addr.address,
-        url: `http://${addr.address}:${port}`,
-        isHotspot: addr.address.startsWith("192.168.137."),
-      });
-    }
-  }
-  urls.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot));
-  return urls;
+  return networkUrls(port, process.env.HOST || "0.0.0.0");
 }
 
 export function checkPortFree(port = 3210) {
@@ -54,32 +35,14 @@ export function checkPortFree(port = 3210) {
 export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {}) {
   const nodeOk = Number.parseInt(process.versions.node.split(".")[0], 10) >= 18;
   const agyBin = resolveAgyBinary();
-  const agyCaps = await detectAgyCapabilitiesAsync(agyBin);
+  const agyCaps = await probes.capabilities(agyBin);
 
-  let models = [];
-  let modelsOk = false;
-  let usageRows = [];
-  let authOk = false;
-  let authError = null;
-
-  if (agyCaps.available) {
-    models = await fetchAvailableModelsAsync(agyBin).catch(() => []);
-    modelsOk = models.length > 0;
-    try {
-      usageRows = await fetchUsageAsync(agyBin);
-      authOk = true;
-    } catch (err) {
-      const msg = err?.message || String(err || "查询失败");
-      const isTimeout = /超时|ETIMEDOUT|timed out/i.test(msg);
-      if (isTimeout && modelsOk) {
-        authOk = true;
-        authError = `额度查询较慢（${msg}），但模型列表已正常连通`;
-      } else {
-        authOk = false;
-        authError = msg;
-      }
-    }
-  }
+  const modelList = agyCaps.available ? await probes.models(agyBin) : { value: [], source: "fallback" };
+  const usage = agyCaps.available ? await probes.usage(agyBin) :
+    { rows: [], authStatus: "unknown", usageStatus: "unavailable" };
+  const authError = usage.authStatus === "required" ? "请在电脑端登录 agy" :
+    usage.usageStatus === "timeout" ? "额度查询超时，稍后重试" :
+    usage.usageStatus === "ok" ? null : "额度暂不可用";
 
   const rollScriptExists = fs.existsSync(path.join(ROOT_DIR, ".agents", "skills", "dice-roller", "scripts", "roll.mjs"));
   const lanUrls = getLanUrls(port);
@@ -102,15 +65,18 @@ export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {
       bin: agyBin,
       error: agyCaps.probeError || null,
     },
+    authStatus: usage.authStatus,
+    usageStatus: usage.usageStatus,
     auth: {
-      ok: authOk,
+      ok: usage.authStatus === "verified" || (usage.authStatus === "unknown" && modelList.source !== "fallback"),
       error: authError,
       loginCommand: "agy login",
-      quotaCount: usageRows.length,
+      quotaCount: usage.rows.length,
     },
     models: {
-      ok: modelsOk,
-      count: models.length,
+      ok: modelList.source !== "fallback",
+      source: modelList.source,
+      count: modelList.value.length,
     },
     diceScript: { ok: rollScriptExists },
     network: {
