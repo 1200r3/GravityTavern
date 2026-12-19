@@ -64,6 +64,26 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
   assert.equal(ready.headers["x-gravity-tavern"], "ready");
   assert.equal((await send("/api/qr")).code, 503);
   assert.equal((await send("/api/state", { phone: true })).code, 401);
+  // An editor may update the summary independently of the current turn.
+  const before = (await send("/api/state")).json;
+  const pollState = "/api/state?sig=" + encodeURIComponent(before.server.stateTag);
+  assert.equal((await send(pollState)).json.unchanged, true);
+  await mkdir(join(dir, "sessions"), { recursive: true });
+  await writeFile(join(dir, "sessions/summary.md"), "Updated summary");
+  const changed = (await send(pollState)).json;
+  assert.equal(changed.summary, "Updated summary");
+  assert.notEqual(changed.server.stateTag, before.server.stateTag);
+  // Simulate a new adapter without binding the test server to a LAN interface.
+  const os = (await import("node:os")).default;
+  const originalInterfaces = os.networkInterfaces;
+  try {
+    os.networkInterfaces = () => ({ test: [{ address: "127.0.0.1", family: "IPv4", internal: false }] });
+    const connected = (await send("/api/state?sig=" + encodeURIComponent(changed.server.stateTag))).json;
+    assert.equal(connected.server.urls[0].iface, "test");
+    assert.notEqual(connected.server.stateTag, changed.server.stateTag);
+  } finally {
+    os.networkInterfaces = originalInterfaces;
+  }
   const page = await send("/", { phone: true });
   const pending = (await send("/api/state")).json.devices.pending[0];
   assert(page.text.includes(pending.pairCode));
