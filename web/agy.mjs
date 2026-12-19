@@ -200,9 +200,9 @@ export function fetchAvailableModels(agyBin) {
   return models.length > 0 ? models : [...FALLBACK_MODELS];
 }
 
-export function fetchAvailableModelsAsync(agyBin) {
+export function fetchAvailableModelsAsync(agyBin, fallback = FALLBACK_MODELS) {
   return new Promise((resolve) => {
-    if (!agyBin) return resolve([...FALLBACK_MODELS]);
+    if (!agyBin) return resolve([...fallback]);
     const child = spawn(agyBin, ["models"], {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -213,21 +213,21 @@ export function fetchAvailableModelsAsync(agyBin) {
       if (settled) return;
       settled = true;
       try { child.kill("SIGTERM"); } catch {}
-      resolve([...FALLBACK_MODELS]);
+      resolve([...fallback]);
     }, 45000);
     child.stdout.on("data", (c) => (stdout += c.toString("utf8")));
     child.on("error", () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve([...FALLBACK_MODELS]);
+      resolve([...fallback]);
     });
     child.on("close", (code) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       const models = code === 0 ? parseModelsText(stdout) : [];
-      resolve(models.length > 0 ? models : [...FALLBACK_MODELS]);
+      resolve(models.length > 0 ? models : [...fallback]);
     });
   });
 }

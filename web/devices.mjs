@@ -51,7 +51,7 @@ export function parseCookies(cookieHeader = "") {
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    try { if (k) out[k] = decodeURIComponent(v); } catch (_err) { /* Ignore malformed cookies. */ }
   }
   return out;
 }
@@ -73,7 +73,7 @@ export function createDeviceManager(devicesFilePath) {
   const pendingRequests = new Map(); // pendingId -> { id, name, ip, ua, secret, status: "pending"|"approved"|"denied", issuedRawToken?, permanent?, createdAt, updatedAt }
 
   try {
-    if (fs.existsSync(devicesFilePath)) {
+    if (devicesFilePath && fs.existsSync(devicesFilePath)) {
       const parsed = JSON.parse(fs.readFileSync(devicesFilePath, "utf8"));
       if (Array.isArray(parsed)) permanentDevices = parsed;
     }
@@ -81,8 +81,21 @@ export function createDeviceManager(devicesFilePath) {
     permanentDevices = [];
   }
 
-  async function savePermanent() {
-    await writeAtomicJson(devicesFilePath, permanentDevices);
+  let nextNumber = 0;
+  let writes = Promise.resolve();
+  function savePermanent() {
+    const snapshot = permanentDevices.map(device => ({ ...device }));
+    writes = writes.catch(() => {}).then(() => writeAtomicJson(devicesFilePath, snapshot));
+    return writes;
+  }
+
+  function lookup(id) {
+    const entry = pendingRequests.get(id);
+    if (!entry) return null;
+    const ttl = entry.status === "pending" ? 600000 : 30000;
+    if (Date.now() - entry.updatedAt < ttl) return entry;
+    pendingRequests.delete(id);
+    return null;
   }
 
   function findAuthorizedDevice(req) {
@@ -92,7 +105,7 @@ export function createDeviceManager(devicesFilePath) {
     const now = Date.now();
     if (rawToken) {
       const hash = sha256(rawToken);
-      const perm = permanentDevices.find((d) => d.tokenHash === hash);
+      const perm = permanentDevices.find((d) => d.tokenHash === hash && now - d.createdAt < 31536000000);
       if (perm) {
         if (now - (perm.lastSeenAt || 0) > 60000) perm.lastSeenAt = now;
         perm.ip = clientIp;
@@ -105,50 +118,27 @@ export function createDeviceManager(devicesFilePath) {
         return sess;
       }
     }
-    // Same-device multi-browser trust: once permanently approved on this LAN/hotspot IP, any browser on the same device inherits access
-    if (clientIp && clientIp !== "unknown" && !isLoopbackAddress(clientIp)) {
-      const byIp = permanentDevices.find((d) => d.permanent && d.ip === clientIp);
-      if (byIp) {
-        if (now - (byIp.lastSeenAt || 0) > 60000) byIp.lastSeenAt = now;
-        return byIp;
-      }
-    }
     return null;
   }
 
   function getOrCreatePendingForRequest(req) {
     const cookies = parseCookies(req.headers.cookie || "");
-    const existingPid = cookies.lrp_pending;
     const clientIp = getClientIp(req);
     const ua = String(req.headers["user-agent"] || "").slice(0, 180);
-
-    if (existingPid && pendingRequests.has(existingPid)) {
-      const item = pendingRequests.get(existingPid);
-      if (item.status === "pending" || (item.status === "approved" && Date.now() - item.updatedAt < 30000)) {
-        item.updatedAt = Date.now();
-        item.ip = clientIp;
-        return item;
-      }
-    }
-
-    // Deduplicate concurrent requests from the same device (IP + UA) so tabs/prefetches don't spawn duplicate pending cards
-    for (const item of pendingRequests.values()) {
-      if (
-        item.ip === clientIp
-        && item.ua === ua
-        && item.status === "pending"
-        && Date.now() - item.updatedAt < 5 * 60 * 1000
-      ) {
-        item.updatedAt = Date.now();
-        return item;
-      }
-    }
+    const [pid, proof] = (cookies.lrp_pending || "").split(".");
+    const previous = lookup(pid);
+    if (previous && previous.secret === proof && previous.status !== "denied") return previous;
 
     const id = `req_${crypto.randomBytes(6).toString("hex")}`;
     const secret = crypto.randomBytes(12).toString("hex");
+    const usedCodes = new Set([...pendingRequests.values()].map(p => p.pairCode));
+    let pairCode;
+    do { pairCode = String(crypto.randomInt(1000, 10000)); } while (usedCodes.has(pairCode));
     const entry = {
       id,
       secret,
+      number: ++nextNumber,
+      pairCode,
       name: parseUserAgentLabel(req.headers["user-agent"]),
       ip: clientIp,
       ua,
@@ -165,8 +155,9 @@ export function createDeviceManager(devicesFilePath) {
   }
 
   async function approvePending(requestId, { permanent = true, customName = "" } = {}) {
-    const pending = pendingRequests.get(requestId);
-    if (!pending) return null;
+    const pending = lookup(requestId);
+    if (!pending || pending.status !== "pending") return null;
+    pending.status = "saving";
 
     const rawToken = crypto.randomBytes(24).toString("hex");
     const tokenHash = sha256(rawToken);
@@ -182,23 +173,30 @@ export function createDeviceManager(devicesFilePath) {
     };
 
     if (permanent) {
-      permanentDevices = permanentDevices.filter((d) => !(d.ip === device.ip && d.ua === device.ua));
       permanentDevices.unshift(device);
-      await savePermanent();
+      try {
+        await savePermanent();
+      } catch (err) {
+        permanentDevices = permanentDevices.filter(d => d.id !== device.id);
+        pending.status = "pending";
+        throw err;
+      }
     } else {
       sessionDevices.set(tokenHash, device);
     }
 
     pending.status = "approved";
+    pending.deviceId = device.id;
     pending.issuedRawToken = rawToken;
     pending.permanent = Boolean(permanent);
     pending.updatedAt = Date.now();
-    return device;
+    const { id, name, ip, createdAt, lastSeenAt } = device;
+    return { id, name, ip, permanent: device.permanent, createdAt, lastSeenAt };
   }
 
   function denyPending(requestId) {
-    const pending = pendingRequests.get(requestId);
-    if (!pending) return false;
+    const pending = lookup(requestId);
+    if (!pending || pending.status !== "pending") return false;
     pending.status = "denied";
     pending.updatedAt = Date.now();
     return true;
@@ -223,6 +221,9 @@ export function createDeviceManager(devicesFilePath) {
   }
 
   async function revokeDevice(deviceId) {
+    for (const [id, pending] of pendingRequests) {
+      if (pending.deviceId === deviceId) pendingRequests.delete(id);
+    }
     const before = permanentDevices.length;
     permanentDevices = permanentDevices.filter((d) => d.id !== deviceId);
     if (permanentDevices.length !== before) {
@@ -239,12 +240,12 @@ export function createDeviceManager(devicesFilePath) {
   }
 
   function pollPendingStatus(requestId, secret) {
-    const pending = pendingRequests.get(requestId);
+    const pending = lookup(requestId);
     if (!pending || pending.secret !== secret) {
       return { status: "unknown" };
     }
     return {
-      status: pending.status,
+      status: pending.status === "saving" ? "pending" : pending.status,
       issuedRawToken: pending.status === "approved" ? pending.issuedRawToken : null,
       permanent: Boolean(pending.permanent),
     };
@@ -253,7 +254,7 @@ export function createDeviceManager(devicesFilePath) {
   function getSnapshot() {
     const pending = [...pendingRequests.values()]
       .filter((p) => p.status === "pending" && Date.now() - p.updatedAt < 10 * 60 * 1000)
-      .map(({ id, name, ip, createdAt }) => ({ id, name, ip, createdAt }));
+      .map(({ id, name, ip, createdAt, number, pairCode }) => ({ id, name, ip, createdAt, number, pairCode }));
     const authorized = [
       ...permanentDevices.map(({ id, name, ip, permanent, createdAt, lastSeenAt }) => ({
         id,
@@ -285,7 +286,7 @@ export function createDeviceManager(devicesFilePath) {
   <title>请求接入 · 引力酒馆 GravityTavern</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: #141318; color: #ece8df; display: flex; align-items: center; justify-content: center; min-height: 100dvh; padding: 20px; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: #141318; color: #ece8df; display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; padding: 20px; }
     .card { width: 100%; max-width: 440px; background: #1e1d24; border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 24px 20px; text-align: center; box-shadow: 0 18px 40px rgba(0,0,0,0.45); }
     h2 { margin: 0 0 8px; color: #d8ad74; font-size: 19px; }
     p { margin: 8px 0; font-size: 14px; color: #a7a095; line-height: 1.65; }
@@ -299,7 +300,8 @@ export function createDeviceManager(devicesFilePath) {
   <div class="card">
     <h2>🔐 等待电脑端授权接入</h2>
     <div class="pill">${esc(pending.name)} · ${esc(pending.ip)}</div>
-    <p id="statusMsg"><span class="dot"></span>请在电脑端<strong>弹窗点击「永久授权此设备」</strong>，或在命令行黑框输入 <code>y</code> 回车……</p>
+    <h2>申请 #${pending.number} · 配对码 ${pending.pairCode}</h2>
+    <p id="statusMsg" role="status">请核对电脑上的配对码。在电脑终端输入 <strong>o ${pending.number}</strong> 允许本次，或 <strong>y ${pending.number}</strong> 记住此浏览器，按回车确认。也可使用电脑弹窗。</p>
     <p id="pollCounter" style="font-size:12px;opacity:0.7;">自动检测授权状态中…</p>
     <button type="button" onclick="location.replace('/')">立即检查 / 刷新</button>
   </div>
@@ -326,10 +328,10 @@ export function createDeviceManager(devicesFilePath) {
           return;
         }
         if (j.status === 'unknown') {
-          location.replace('/');
+          document.getElementById('statusMsg').textContent = '申请已失效，请刷新重新配对。';
           return;
         }
-      } catch (_err) {}
+      } catch (_err) { counterEl.textContent = '连接中断，正在重试。请确认仍连接电脑热点。'; }
       setTimeout(poll, 1200);
     }
     setTimeout(poll, 700);
