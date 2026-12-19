@@ -1,4 +1,5 @@
-import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.4";
+import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.6";
+import { uiConfirm, uiPrompt } from "/ux.js?v=4.6";
 
 export function cliHelp(agy, admin) {
   const code = agy.issue || (!agy.available ? (agy.bin ? "CLI_PROBE_FAILED" : "CLI_NOT_FOUND") : "");
@@ -16,7 +17,7 @@ export function cliHelp(agy, admin) {
     <code>${command}</code>
     ${local ? `<div class="notice-body">${escapeHtml(t("cliPowerShell"))}</div><code>${escapeHtml(local)}</code>` : ""}
     ${missing ? `<div><a class="btn-xs solid" href="https://antigravity.google/docs/getting-started/?tab=cli" target="_blank" rel="noopener noreferrer">${escapeHtml(t("cliInstall"))} ↗</a></div>` : ""}
-    <details><summary>${escapeHtml(t("cliAgent"))}</summary><p>GravityTavern · ${escapeHtml(code)} · ${escapeHtml(t("cliPrompt"))}</p></details>
+    <details><summary>${escapeHtml(t("cliAgent"))}</summary><p>GravityTavern · ${escapeHtml(code)} · ${escapeHtml(t("cliPrompt"))}</p><button type="button" class="btn-xs" data-copy-cli>${escapeHtml(t("cpCopy"))}</button></details>
   </section>`;
 }
 
@@ -170,7 +171,7 @@ export function renderMarkdown(md) {
   return html.join("");
 }
 
-export function createDrawerController({ sheetBody, appState, apiPost, onStateUpdate, showToast, switchToBuilder, onArchive, openBookmarkModal, openConnectPanel, setModelSource, getModelSource }) {
+export function createDrawerController({ sheetBody, appState, apiPost, onStateUpdate, showToast, switchToBuilder, onArchive, openBookmarkModal, openConnectPanel, setModelSource, getModelSource, onAuthStatus }) {
   const uiState = {
     creatingSessionType: null, // null | "rp" | "chat"
     preselectedWorldId: null,
@@ -236,27 +237,27 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const createFormHtml = uiState.creatingSessionType === "rp"
       ? `
         <div class="form-card">
-          <div class="info-head"><h3>🎭 一键开新档（跑团会话）</h3><button class="btn-xs" id="cancelCreateSess">取消</button></div>
+          <div class="info-head"><h3>${svgIcon("i-masks")}${escapeHtml(t("dNewRpTitle"))}</h3><button class="btn-xs" id="cancelCreateSess">${escapeHtml(t("dlgCancel"))}</button></div>
           <div class="form-field">
-            <label>规则体系</label>
+            <label>${escapeHtml(t("dRuleSystem"))}</label>
             <select id="newRpRuleSystem">
-              <option value="narrative" ${(!selectedMod || selectedMod.system === "narrative") && !uiState.preselectedModuleId ? "selected" : ""}>自由叙事（默认酒馆文字流）</option>
-              <option value="coc7" ${_oc(selectedMod, (_v260) => _v260.system) === "coc7" ? "selected" : ""}>克苏鲁的呼唤 第7版 (CoC 7e · 1d100 + SAN)</option>
-              <option value="dnd5e" ${_oc(selectedMod, (_v261) => _v261.system) === "dnd5e" ? "selected" : ""}>龙与地下城 第5版 (D&D 5e · d20 + 休整)</option>
+              <option value="narrative" ${(!selectedMod || selectedMod.system === "narrative") && !uiState.preselectedModuleId ? "selected" : ""}>${escapeHtml(t("dSysNarrative"))}</option>
+              <option value="coc7" ${_oc(selectedMod, (_v260) => _v260.system) === "coc7" ? "selected" : ""}>${escapeHtml(t("dSysCoc"))}</option>
+              <option value="dnd5e" ${_oc(selectedMod, (_v261) => _v261.system) === "dnd5e" ? "selected" : ""}>${escapeHtml(t("dSysDnd"))}</option>
             </select>
           </div>
           ${modules.length > 0 ? `
             <div class="form-field">
-              <label>预设模组（可选，选中后将由 AI 暗持模组真相不剧透）</label>
+              <label>${escapeHtml(t("dModuleLabel"))}</label>
               <select id="newRpModuleSelect">
-                <option value="">不使用预设模组（自由跑团）</option>
+                <option value="">${escapeHtml(t("dNoModule"))}</option>
                 ${modules.map((m) => `<option value="${escapeHtml(m.id)}" ${uiState.preselectedModuleId === m.id ? "selected" : ""}>[${m.system === "coc7" ? "CoC 7e" : "D&D 5e"}] ${escapeHtml(m.title)}</option>`).join("")}
               </select>
             </div>
           ` : ""}
-          <div class="form-field"><label>新档名称（留空会自动按模组/世界书命名）</label><input id="newRpTitle" value="${escapeHtml(_oc(selectedMod, (_v262) => _v262.title) || "")}" placeholder="例如：阿诺兹堡调查 / 晨露村救援" /></div>
+          <div class="form-field"><label>${escapeHtml(t("dSaveNameLabel"))}</label><input id="newRpTitle" value="${escapeHtml(_oc(selectedMod, (_v262) => _v262.title) || "")}" placeholder="${escapeHtml(t("dSaveNamePh"))}" /></div>
           <div class="form-field">
-            <label>选择出场角色（勾选角色；若选中 CoC/D&D 且下面勾选自动建卡，无对应主角时将自动掷骰生成）</label>
+            <label>${escapeHtml(t("dCastLabel"))}</label>
             <div class="check-grid" id="newRpCharChecks">
               ${allChars.map((c) => {
                 const sysTag = _oc(c.frontmatter, (_v264) => _v264.system) ? `·${c.frontmatter.system}` : "";
@@ -266,42 +267,42 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             </div>
           </div>
           <div class="form-field">
-            <label>挂载世界书（使用官方模组时通常无需挂载无关世界书）</label>
+            <label>${escapeHtml(t("dWorldLabel"))}</label>
             <div class="check-grid" id="newRpWorldChecks">
               ${worldList.map((w) => {
                 const checked = uiState.preselectedWorldId ? w.id === uiState.preselectedWorldId : (!selectedMod && w.enabled);
-                const tag = w.enabled ? "" : " [草稿]";
+                const tag = w.enabled ? "" : ` [${t("dDraftTag")}]`;
                 return `<label class="check-pill"><input type="checkbox" value="${escapeHtml(w.id)}" ${checked ? "checked" : ""} />${escapeHtml(w.title)}${tag}</label>`;
               }).join("")}
             </div>
           </div>
-          <div class="form-field"><label>开场背景/第一幕指令（可选，留空自动使用模组导语）</label><textarea id="newRpOpening" placeholder="可留空，或自定义你的导入指令…">${escapeHtml(_oc(selectedMod, (_v266) => _v266.openingPrompt) || "")}</textarea></div>
+          <div class="form-field"><label>${escapeHtml(t("dOpeningLabel"))}</label><textarea id="newRpOpening" placeholder="${escapeHtml(t("dOpeningPh"))}">${escapeHtml(_oc(selectedMod, (_v266) => _v266.openingPrompt) || "")}</textarea></div>
           <label class="check-pill" style="margin-bottom:6px;width:100%;justify-content:flex-start;">
-            <input type="checkbox" id="newRpAutoPc" checked /> 🎲 若未选对应规则主角卡，自动掷骰生成 1 名角色并绑定
+            <input type="checkbox" id="newRpAutoPc" checked /> ${escapeHtml(t("dAutoPc"))}
           </label>
           <label class="check-pill" style="margin-bottom:10px;width:100%;justify-content:flex-start;">
-            <input type="checkbox" id="newRpAutoGen" checked /> ✨ 创建后立刻让 AI 写出第 1 幕正式开场
+            <input type="checkbox" id="newRpAutoGen" checked /> ${escapeHtml(t("dAutoGen"))}
           </label>
-          <button class="btn-sm primary" id="submitCreateRp" type="button" style="width:100%;">🚀 创建新档并开局</button>
+          <button class="btn-sm primary" id="submitCreateRp" type="button" style="width:100%;">${svgIcon("i-bolt")}${escapeHtml(t("dCreateRp"))}</button>
         </div>
       `
       : uiState.creatingSessionType === "chat"
       ? `
         <div class="form-card">
-          <div class="info-head"><h3>🐱 新建直接对话</h3><button class="btn-xs" id="cancelCreateSess">取消</button></div>
-          <div class="form-field"><label>对话标题</label><input id="newChatTitle" placeholder="例如：新角色构思 / 世界观头脑风暴" /></div>
-          <button class="btn-sm primary" id="submitCreateChat" type="button" style="width:100%;">创建并打开对话</button>
+          <div class="info-head"><h3>${svgIcon("i-chat")}${escapeHtml(t("dNewChat"))}</h3><button class="btn-xs" id="cancelCreateSess">${escapeHtml(t("dlgCancel"))}</button></div>
+          <div class="form-field"><label>${escapeHtml(t("dChatTitleLabel"))}</label><input id="newChatTitle" placeholder="${escapeHtml(t("dChatTitlePh"))}" /></div>
+          <button class="btn-sm primary" id="submitCreateChat" type="button" style="width:100%;">${escapeHtml(t("dCreateChat"))}</button>
         </div>
       `
       : "";
 
     const modulesHtml = modules.map((m) => {
-      const sysLabel = m.system === "coc7" ? "CoC 7e" : m.system === "dnd5e" ? "D&D 5e" : "叙事";
+      const sysLabel = m.system === "coc7" ? "CoC 7e" : m.system === "dnd5e" ? "D&D 5e" : t("dSysNarrShort");
       const expanded = uiState.expandedIds.has(`mod:${m.id}`);
       return `
         <div class="info-block">
           <div class="info-head">
-            <h3>📜 ${escapeHtml(m.title)}</h3>
+            <h3>${svgIcon("i-scroll")}${escapeHtml(m.title)}</h3>
             <span class="module-tag ${escapeHtml(m.system)}">${escapeHtml(sysLabel)}</span>
           </div>
           <div class="module-meta">
@@ -312,9 +313,9 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           <div class="info-sub" style="margin-bottom:6px;">${escapeHtml(m.summary || "")}</div>
           ${expanded ? `<div class="story-card" style="padding:10px;margin:8px 0;">${renderMarkdown(m.playerBody)}</div>` : ""}
           <div class="card-actions">
-            <button class="btn-xs" data-toggle-expand="mod:${escapeHtml(m.id)}">${expanded ? "收起导读" : "查看玩家情报"}</button>
-            <button class="btn-xs" data-wizard-module="${escapeHtml(m.id)}">自定义角色开局</button>
-            <button class="btn-xs accent" data-quick-module="${escapeHtml(m.id)}">🚀 自动建卡立刻开玩</button>
+            <button class="btn-xs" data-toggle-expand="mod:${escapeHtml(m.id)}">${escapeHtml(expanded ? t("dHideIntro") : t("dShowIntro"))}</button>
+            <button class="btn-xs" data-wizard-module="${escapeHtml(m.id)}">${escapeHtml(t("dCustomStart"))}</button>
+            <button class="btn-xs accent" data-quick-module="${escapeHtml(m.id)}">${svgIcon("i-bolt")}${escapeHtml(t("dQuickStart"))}</button>
           </div>
         </div>
       `;
@@ -323,20 +324,20 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const campsHtml = camps.map((c) => {
       const isActive = appState.activeChannel === c.id;
       const isCurrentCamp = _oc(data.server, (_v299) => _v299.activeCampaignId) === c.id;
-      const charCount = Array.isArray(c.selectedCharacters) && c.selectedCharacters.length > 0 ? c.selectedCharacters.length : "全部";
-      const worldCount = Array.isArray(c.selectedWorldbooks) && c.selectedWorldbooks.length > 0 ? c.selectedWorldbooks.length : "默认";
+      const charCount = Array.isArray(c.selectedCharacters) && c.selectedCharacters.length > 0 ? c.selectedCharacters.length : t("dAll");
+      const worldCount = Array.isArray(c.selectedWorldbooks) && c.selectedWorldbooks.length > 0 ? c.selectedWorldbooks.length : t("dDefault");
       const sysBadge = c.rulesystem === "coc7" ? '<span class="module-tag coc7">CoC 7e</span>' : c.rulesystem === "dnd5e" ? '<span class="module-tag dnd5e">D&D 5e</span>' : "";
       return `
         <div class="info-block ${isActive ? "active-card" : ""}">
           <div class="info-head">
-            <h3>🎭 ${escapeHtml(c.title)} ${sysBadge} ${isActive ? '<small style="color:var(--success)">(当前)</small>' : isCurrentCamp ? '<small style="color:var(--text-muted)">(活动存档)</small>' : ""}</h3>
+            <h3>${svgIcon("i-masks")}${escapeHtml(c.title)} ${sysBadge} ${isActive ? `<small style="color:var(--success)">${escapeHtml(t("dCurrent"))}</small>` : isCurrentCamp ? `<small style="color:var(--text-muted)">${escapeHtml(t("dActiveSave"))}</small>` : ""}</h3>
           </div>
-          <div class="info-sub">挂载角色：${escapeHtml(charCount)} · 世界书：${escapeHtml(worldCount)}${c.moduleId ? ` · 模组：${escapeHtml(c.moduleId)}` : ""}</div>
+          <div class="info-sub">${escapeHtml(tr("dSaveMeta", { c: charCount, w: worldCount }))}${c.moduleId ? ` · ${escapeHtml(t("dModule"))}${escapeHtml(c.moduleId)}` : ""}</div>
           <div class="card-actions">
-            <button class="btn-xs accent" data-switch-sess="${escapeHtml(c.id)}">${isActive ? "已在当前" : "切换到此局"}</button>
-            <button class="btn-xs" data-fork-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">🌿 分叉</button>
-            <button class="btn-xs" data-rename-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">重命名</button>
-            ${camps.length > 1 ? `<button class="btn-xs danger" data-delete-sess="${escapeHtml(c.id)}">删除</button>` : ""}
+            <button class="btn-xs accent" data-switch-sess="${escapeHtml(c.id)}">${escapeHtml(isActive ? t("dInCurrent") : t("dSwitchTo"))}</button>
+            <button class="btn-xs" data-fork-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">${svgIcon("i-branch")}${escapeHtml(t("fork"))}</button>
+            <button class="btn-xs" data-rename-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">${escapeHtml(t("dRename"))}</button>
+            ${camps.length > 1 ? `<button class="btn-xs danger" data-delete-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">${escapeHtml(t("deleteOk"))}</button>` : ""}
           </div>
         </div>
       `;
@@ -347,13 +348,13 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       return `
         <div class="info-block ${isActive ? "active-card" : ""}">
           <div class="info-head">
-            <h3>${escapeHtml(c.title)} ${isActive ? '<small style="color:var(--success)">(当前)</small>' : ""}</h3>
+            <h3>${escapeHtml(c.title)} ${isActive ? `<small style="color:var(--success)">${escapeHtml(t("dCurrent"))}</small>` : ""}</h3>
           </div>
-          <div class="info-sub">消息数：${_oc(c.messages, (_v267) => _v267.length) || 0}</div>
+          <div class="info-sub">${escapeHtml(tr("dMsgCount", { n: _oc(c.messages, (_v267) => _v267.length) || 0 }))}</div>
           <div class="card-actions">
-            <button class="btn-xs accent" data-switch-sess="${escapeHtml(c.id)}">${isActive ? "已在当前" : "进入对话"}</button>
-            <button class="btn-xs" data-rename-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">重命名</button>
-            <button class="btn-xs danger" data-delete-sess="${escapeHtml(c.id)}">${c.id === "chat:default" ? "清空" : "删除"}</button>
+            <button class="btn-xs accent" data-switch-sess="${escapeHtml(c.id)}">${escapeHtml(isActive ? t("dInCurrent") : t("dEnterChat"))}</button>
+            <button class="btn-xs" data-rename-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">${escapeHtml(t("dRename"))}</button>
+            <button class="btn-xs danger" data-delete-sess="${escapeHtml(c.id)}" data-cur-title="${escapeHtml(c.title)}">${escapeHtml(c.id === "chat:default" ? t("dClear") : t("deleteOk"))}</button>
           </div>
         </div>
       `;
@@ -361,14 +362,14 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     sheetBody.innerHTML = `
       <div class="toolbar-row">
-        <button class="btn-sm primary" id="openNewRpBtn" type="button">＋ 新建跑团会话</button>
-        <button class="btn-sm" id="openNewChatBtn" type="button">＋ 新建直接对话</button>
+        <button class="btn-sm primary" id="openNewRpBtn" type="button">${svgIcon("i-plus")}${escapeHtml(t("dNewRpBtn"))}</button>
+        <button class="btn-sm" id="openNewChatBtn" type="button">${svgIcon("i-plus")}${escapeHtml(t("dNewChat"))}</button>
       </div>
       ${createFormHtml}
-      ${modulesHtml ? `<div class="info-sub" style="margin:6px 0;">🎲 内置单人/新手模组库（点击“自动建卡立刻开玩”零门槛开团）</div>${modulesHtml}` : ""}
-      <div class="info-sub" style="margin:10px 0 6px;">🎭 跑团存档列表（切换会话会自动保存/恢复对应 .md 存档）</div>
+      ${modulesHtml ? `<div class="info-sub" style="margin:6px 0;">${svgIcon("i-dice")}${escapeHtml(t("dModulesIntro"))}</div>${modulesHtml}` : ""}
+      <div class="info-sub" style="margin:10px 0 6px;">${svgIcon("i-masks")}${escapeHtml(t("dSavesIntro"))}</div>
       ${campsHtml}
-      <div class="info-sub" style="margin:12px 0 6px;">🐱 直接对话列表（与 AI 讨论、建卡、写世界书）</div>
+      <div class="info-sub" style="margin:12px 0 6px;">${svgIcon("i-chat")}${escapeHtml(t("dChatsIntro"))}</div>
       ${chatsHtml}
     `;
 
@@ -412,7 +413,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       btn.addEventListener("click", async () => {
         try {
           const modId = btn.dataset.quickModule;
-          showToast("正在随机掷骰建卡并布置模组…");
+          showToast(t("dRolling"));
           const json = await apiPost("/api/sessions/create", {
             type: "rp",
             moduleId: modId,
@@ -423,7 +424,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           uiState.preselectedModuleId = null;
           onStateUpdate(json, json.session.id, true);
           _oc(document.getElementById("sheetBackdrop"), (_v304) => _v304.classList.add("hidden"));
-          showToast(json.message || "已开团，AI 正在铺写开场！");
+          showToast(json.message || t("dStarted"));
         } catch (err) {
           showToast(err.message);
         }
@@ -476,17 +477,18 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const id = btn.dataset.switchSess;
         const json = await apiPost("/api/channel", { channel: id });
         onStateUpdate(json, id, true);
-        showToast("已切换会话");
+        showToast(t("dSwitched"));
       });
     });
 
     sheetBody.querySelectorAll("[data-fork-sess]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.dataset.forkSess;
-        const turnInput = window.prompt(`从「${btn.dataset.curTitle || "此存档"}」的哪一轮分叉开新档？（输入轮次数字，如 0 或 5）：`, "0");
+        const baseTitle = btn.dataset.curTitle || t("defaultCampaign");
+        const turnInput = await uiPrompt({ title: t("forkPickTitle"), body: tr("forkPickBody", { title: baseTitle }), value: "0", inputType: "number", min: 0, inputmode: "numeric" });
         if (turnInput === null) return;
         const targetTurn = Math.max(0, Math.round(Number(turnInput) || 0));
-        const forkTitle = window.prompt("分叉新档名称：", `${btn.dataset.curTitle || "跑团"} · T${targetTurn}分叉`);
+        const forkTitle = await uiPrompt({ title: tr("forkTitle", { n: targetTurn }), body: t("forkBody"), value: tr("forkDefaultName", { title: baseTitle, n: targetTurn }), okText: t("forkOk") });
         if (forkTitle === null) return;
         try {
           const json = await apiPost("/api/sessions/fork", { sourceCampaignId: id, targetTurn, title: forkTitle.trim() });
@@ -499,7 +501,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     sheetBody.querySelectorAll("[data-rename-sess]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.dataset.renameSess;
-        const nextTitle = window.prompt("输入新的会话名称：", btn.dataset.curTitle || "");
+        const nextTitle = await uiPrompt({ title: t("renameSessTitle"), value: btn.dataset.curTitle || "", okText: t("dlgSave") });
         if (!nextTitle || !nextTitle.trim()) return;
         const json = await apiPost("/api/sessions/rename", { id, title: nextTitle.trim() });
         onStateUpdate(json, null, false);
@@ -510,6 +512,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     sheetBody.querySelectorAll("[data-delete-sess]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.dataset.deleteSess;
+        const okDel = await uiConfirm({ title: t("deleteSessTitle"), body: tr("deleteSessBody", { title: btn.dataset.curTitle || id }), okText: t("deleteOk"), danger: true });
+        if (!okDel) return;
         const json = await apiPost("/api/sessions/delete", { id });
         onStateUpdate(json, _oc(json.server, (_v316) => _v316.activeChannel), true);
         showToast(json.message);
@@ -535,48 +539,48 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             ? (isDnd
                 ? `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
                     <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.race)} ${escapeHtml(preview.character.class_name || preview.character.className || "")} Lv.1）<br/>
-                    HP ${preview.character.hp}/${preview.character.max_hp} · AC ${preview.character.ac} · 先攻 ${(_nn(preview.character.initiative_mod, () => 0)) >= 0 ? "+" : ""}${_nn(preview.character.initiative_mod, () => 0)}<br/>
-                    力量 ${_nn(_oc(preview.character.stats, (_v268) => _v268.STR), () => 10)} 敏捷 ${_nn(_oc(preview.character.stats, (_v269) => _v269.DEX), () => 10)} 体质 ${_nn(_oc(preview.character.stats, (_v270) => _v270.CON), () => 10)} 智力 ${_nn(_oc(preview.character.stats, (_v271) => _v271.INT), () => 10)} 感知 ${_nn(_oc(preview.character.stats, (_v272) => _v272.WIS), () => 10)} 魅力 ${_nn(_oc(preview.character.stats, (_v273) => _v273.CHA), () => 10)}
+                    HP ${preview.character.hp}/${preview.character.max_hp} · AC ${preview.character.ac} · ${escapeHtml(t("dInit"))} ${(_nn(preview.character.initiative_mod, () => 0)) >= 0 ? "+" : ""}${_nn(preview.character.initiative_mod, () => 0)}<br/>
+                    ${escapeHtml(t("dStr"))} ${_nn(_oc(preview.character.stats, (_v268) => _v268.STR), () => 10)} ${escapeHtml(t("dDex"))} ${_nn(_oc(preview.character.stats, (_v269) => _v269.DEX), () => 10)} ${escapeHtml(t("dCon"))} ${_nn(_oc(preview.character.stats, (_v270) => _v270.CON), () => 10)} ${escapeHtml(t("dInt"))} ${_nn(_oc(preview.character.stats, (_v271) => _v271.INT), () => 10)} ${escapeHtml(t("dWis"))} ${_nn(_oc(preview.character.stats, (_v272) => _v272.WIS), () => 10)} ${escapeHtml(t("dCha"))} ${_nn(_oc(preview.character.stats, (_v273) => _v273.CHA), () => 10)}
                   </div>`
                 : `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
-                    <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.occupation)} · ${preview.character.age}岁）<br/>
-                    HP ${preview.character.hp}/${preview.character.max_hp} · SAN ${preview.character.san}/99 · MP ${preview.character.mp} · 幸运 ${preview.character.luck}<br/>
-                    力量 ${_nn(_oc(preview.character.stats, (_v274) => _v274.STR), () => 50)} 体质 ${_nn(_oc(preview.character.stats, (_v275) => _v275.CON), () => 50)} 敏捷 ${_nn(_oc(preview.character.stats, (_v276) => _v276.DEX), () => 50)} 意志 ${_nn(_oc(preview.character.stats, (_v277) => _v277.POW), () => 50)} 智力 ${_nn(_oc(preview.character.stats, (_v278) => _v278.INT), () => 50)} 教育 ${_nn(_oc(preview.character.stats, (_v279) => _v279.EDU), () => 50)}
+                    <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.occupation)} · ${escapeHtml(tr("dAgeYears", { n: preview.character.age }))}）<br/>
+                    HP ${preview.character.hp}/${preview.character.max_hp} · SAN ${preview.character.san}/99 · MP ${preview.character.mp} · ${escapeHtml(t("qsLuck"))} ${preview.character.luck}<br/>
+                    ${escapeHtml(t("cStr"))} ${_nn(_oc(preview.character.stats, (_v274) => _v274.STR), () => 50)} ${escapeHtml(t("cCon"))} ${_nn(_oc(preview.character.stats, (_v275) => _v275.CON), () => 50)} ${escapeHtml(t("cDex"))} ${_nn(_oc(preview.character.stats, (_v276) => _v276.DEX), () => 50)} ${escapeHtml(t("cPow"))} ${_nn(_oc(preview.character.stats, (_v277) => _v277.POW), () => 50)} ${escapeHtml(t("cInt"))} ${_nn(_oc(preview.character.stats, (_v278) => _v278.INT), () => 50)} ${escapeHtml(t("cEdu"))} ${_nn(_oc(preview.character.stats, (_v279) => _v279.EDU), () => 50)}
                   </div>`)
             : "";
           return `
             <div class="form-card">
               <div class="info-head">
-                <h3>🎲 TRPG 跑团一键建卡</h3>
-                <button class="btn-xs" id="cancelTrpgGen">关闭</button>
+                <h3>${svgIcon("i-dice")}${escapeHtml(t("dTrpgGenTitle"))}</h3>
+                <button class="btn-xs" id="cancelTrpgGen">${escapeHtml(t("dClose"))}</button>
               </div>
               <div class="toolbar-row" style="margin-bottom:8px;">
-                <button class="btn-sm ${!isDnd ? "primary" : ""}" id="trpgSysCoc" type="button">🐙 CoC 7e 调查员</button>
-                <button class="btn-sm ${isDnd ? "primary" : ""}" id="trpgSysDnd" type="button">🐉 D&D 5e 冒险者</button>
+                <button class="btn-sm ${!isDnd ? "primary" : ""}" id="trpgSysCoc" type="button">${svgIcon("i-user")}CoC 7e · ${escapeHtml(t("qsInvestigator"))}</button>
+                <button class="btn-sm ${isDnd ? "primary" : ""}" id="trpgSysDnd" type="button">${svgIcon("i-shield")}D&amp;D 5e · ${escapeHtml(t("qsAdventurer"))}</button>
               </div>
-              <div class="form-field"><label>角色姓名（留空随机命名）</label><input id="trpgCharName" value="${escapeHtml(g.name || "")}" placeholder="${isDnd ? "例如：林恩" : "例如：亚瑟·摩根"}" /></div>
+              <div class="form-field"><label>${escapeHtml(t("dCharNameLabel"))}</label><input id="trpgCharName" value="${escapeHtml(g.name || "")}" placeholder="${escapeHtml(isDnd ? t("dCharNamePhDnd") : t("dCharNamePhCoc"))}" /></div>
               ${isDnd
                 ? `
                   <div class="form-field">
-                    <label>职业 (Class)</label>
+                    <label>${escapeHtml(t("dClassLabel"))}</label>
                     <select id="trpgDndClass">
                       ${dndClasses.map((c) => `<option value="${escapeHtml(c.key)}" ${g.classKey === c.key ? "selected" : ""}>${escapeHtml(c.name || c.label)} (HP d${c.hitDie})</option>`).join("")}
                     </select>
                   </div>
-                  <div class="form-field"><label>种族</label><input id="trpgDndRace" value="${escapeHtml(g.race || "人类")}" /></div>
+                  <div class="form-field"><label>${escapeHtml(t("dRaceLabel"))}</label><input id="trpgDndRace" value="${escapeHtml(g.race || t("dRaceHuman"))}" /></div>
                 `
                 : `
                   <div class="form-field">
-                    <label>职业 (Occupation)</label>
+                    <label>${escapeHtml(t("dOccLabel"))}</label>
                     <select id="trpgCocOcc">
                       ${cocOccs.map((o) => `<option value="${escapeHtml(o.key)}" ${g.occupationKey === o.key ? "selected" : ""}>${escapeHtml(o.name || o.label)}</option>`).join("")}
                     </select>
                   </div>
-                  <div class="form-field"><label>年龄</label><input id="trpgCocAge" type="number" min="15" max="80" value="${escapeHtml(_nn(g.age, () => 26))}" /></div>
+                  <div class="form-field"><label>${escapeHtml(t("dAgeLabel"))}</label><input id="trpgCocAge" type="number" min="15" max="80" value="${escapeHtml(_nn(g.age, () => 26))}" /></div>
                 `}
               <div class="toolbar-row" style="margin-bottom:6px;">
-                <button class="btn-sm" id="trpgRollPreviewBtn" type="button">🎲 掷骰试抽属性</button>
-                <button class="btn-sm primary" id="trpgSaveCharBtn" type="button">💾 生成并保存角色卡</button>
+                <button class="btn-sm" id="trpgRollPreviewBtn" type="button">${svgIcon("i-dice")}${escapeHtml(t("dRollPreview"))}</button>
+                <button class="btn-sm primary" id="trpgSaveCharBtn" type="button">${svgIcon("i-check")}${escapeHtml(t("dSaveGenChar"))}</button>
               </div>
               ${previewSummary}
             </div>
@@ -590,30 +594,30 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           return `
             <div class="form-card">
               <div class="info-head">
-                <h3>${e.isNew ? "✨ 新建人物卡" : `✏️ 编辑：${escapeHtml(e.name || e.id)}`}</h3>
-                <button class="btn-xs" id="cancelCharEdit">取消</button>
+                <h3>${e.isNew ? `${svgIcon("i-plus")}${escapeHtml(t("dNewCharTitle"))}` : `${svgIcon("i-rewrite")}${escapeHtml(tr("dEditNamed", { name: e.name || e.id }))}`}</h3>
+                <button class="btn-xs" id="cancelCharEdit">${escapeHtml(t("dlgCancel"))}</button>
               </div>
               <div class="form-field">
-                <label>类型</label>
+                <label>${escapeHtml(t("dCharType"))}</label>
                 <select id="charRoleType" ${e.isNew ? "" : "disabled"}>
-                  <option value="npc" ${e.roleType === "npc" ? "selected" : ""}>NPC（配角/攻略对象）</option>
-                  <option value="pc" ${e.roleType === "pc" ? "selected" : ""}>PC（玩家主角）</option>
+                  <option value="npc" ${e.roleType === "npc" ? "selected" : ""}>${escapeHtml(t("dTypeNpc"))}</option>
+                  <option value="pc" ${e.roleType === "pc" ? "selected" : ""}>${escapeHtml(t("dTypePc"))}</option>
                 </select>
               </div>
-              <div class="form-field"><label>名字</label><input id="charName" value="${escapeHtml(e.name || "")}" placeholder="例如：林汐" /></div>
-              <div class="form-field"><label>文件名 ID（英文/拼音，可留空自动生成）</label><input id="charId" value="${escapeHtml(e.id || "")}" ${e.isNew ? "" : "disabled"} placeholder="例如：lin-xi" /></div>
+              <div class="form-field"><label>${escapeHtml(t("dNameLabel"))}</label><input id="charName" value="${escapeHtml(e.name || "")}" placeholder="${escapeHtml(t("dNamePh"))}" /></div>
+              <div class="form-field"><label>${escapeHtml(t("dFileIdLabel"))}</label><input id="charId" value="${escapeHtml(e.id || "")}" ${e.isNew ? "" : "disabled"} placeholder="${escapeHtml(t("dEgPrefix"))}lin-xi" /></div>
               ${e.rawOverride !== undefined
-                ? `<div class="form-field"><label>Markdown 原文（含 Frontmatter）</label><textarea id="charRawOverride" style="min-height:180px;">${escapeHtml(e.rawOverride)}</textarea></div>`
+                ? `<div class="form-field"><label>${escapeHtml(t("dRawMd"))}</label><textarea id="charRawOverride" style="min-height:180px;">${escapeHtml(e.rawOverride)}</textarea></div>`
                 : `
-                  <div class="form-field"><label>身份 / 职业</label><input id="charOccupation" value="${escapeHtml(e.occupation || "")}" placeholder="例如：深夜花店店主" /></div>
-                  <div class="form-field"><label>所在地点</label><input id="charLocation" value="${escapeHtml(e.location || "")}" placeholder="例如：老街花店" /></div>
-                  <div class="form-field"><label>外貌特征</label><input id="charAppearance" value="${escapeHtml(e.appearance || "")}" placeholder="简述穿搭、发色、辨识特征" /></div>
-                  <div class="form-field"><label>性格特质</label><textarea id="charPersonality" placeholder="表面印象与内在反差">${escapeHtml(e.personality || "")}</textarea></div>
-                  <div class="form-field"><label>语言习惯 / 示例台词</label><textarea id="charSpeech" placeholder="口癖、小动作或 1-2 句典型台词">${escapeHtml(e.speech || "")}</textarea></div>
-                  <div class="form-field"><label>核心动机 / 秘密（仅 DM 可见）</label><textarea id="charSecrets" placeholder="未触发前 AI 不会自爆">${escapeHtml(e.secrets || "")}</textarea></div>
+                  <div class="form-field"><label>${escapeHtml(t("dRoleLabel"))}</label><input id="charOccupation" value="${escapeHtml(e.occupation || "")}" placeholder="${escapeHtml(t("dRolePh"))}" /></div>
+                  <div class="form-field"><label>${escapeHtml(t("dWhereLabel"))}</label><input id="charLocation" value="${escapeHtml(e.location || "")}" placeholder="${escapeHtml(t("dWherePh"))}" /></div>
+                  <div class="form-field"><label>${escapeHtml(t("dLookLabel"))}</label><input id="charAppearance" value="${escapeHtml(e.appearance || "")}" placeholder="${escapeHtml(t("dLookPh"))}" /></div>
+                  <div class="form-field"><label>${escapeHtml(t("dPersonaLabel"))}</label><textarea id="charPersonality" placeholder="${escapeHtml(t("dPersonaPh"))}">${escapeHtml(e.personality || "")}</textarea></div>
+                  <div class="form-field"><label>${escapeHtml(t("dSpeechLabel"))}</label><textarea id="charSpeech" placeholder="${escapeHtml(t("dSpeechPh"))}">${escapeHtml(e.speech || "")}</textarea></div>
+                  <div class="form-field"><label>${escapeHtml(t("dSecretLabel"))}</label><textarea id="charSecrets" placeholder="${escapeHtml(t("dSecretPh"))}">${escapeHtml(e.secrets || "")}</textarea></div>
                 `
               }
-              <button class="btn-sm primary" id="submitCharSave" type="button" style="width:100%;">💾 保存人物卡到 characters/</button>
+              <button class="btn-sm primary" id="submitCharSave" type="button" style="width:100%;">${svgIcon("i-check")}${escapeHtml(t("dSaveCharTo"))} <code>characters/</code></button>
             </div>
           `;
         })()
@@ -626,30 +630,30 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       const expanded = uiState.expandedIds.has(`char:${c.key}`);
       let subText;
       if (c.roleType === "pc" && fm.system === "coc7") {
-        subText = `CoC 7e 主角 · ${fm.occupation || ""} · HP ${_nn(fm.hp, () => "--")}/${_nn(fm.max_hp, () => "--")} · SAN ${_nn(fm.san, () => "--")} · 幸运 ${_nn(fm.luck, () => "--")}`;
+        subText = `CoC 7e ${t("qsProtagonist")} · ${fm.occupation || ""} · HP ${_nn(fm.hp, () => "--")}/${_nn(fm.max_hp, () => "--")} · SAN ${_nn(fm.san, () => "--")} · ${t("qsLuck")} ${_nn(fm.luck, () => "--")}`;
       } else if (c.roleType === "pc" && fm.system === "dnd5e") {
-        subText = `D&D 5e 主角 · ${fm.class_name || fm.class || fm.occupation || ""} Lv.${_nn(fm.level, () => 1)} · HP ${_nn(fm.hp, () => "--")}/${_nn(fm.max_hp, () => "--")} · AC ${_nn(fm.ac, () => "--")}`;
+        subText = `D&D 5e ${t("qsProtagonist")} · ${fm.class_name || fm.class || fm.occupation || ""} Lv.${_nn(fm.level, () => 1)} · HP ${_nn(fm.hp, () => "--")}/${_nn(fm.max_hp, () => "--")} · AC ${_nn(fm.ac, () => "--")}`;
       } else {
         subText = c.roleType === "pc"
-          ? `主角 · ${fm.occupation || ""} · 精力 ${_nn(fm.energy, () => "--")}/${_nn(fm.max_energy, () => 100)}`
-          : `NPC · ${fm.occupation || ""} · 好感 ${_nn(fm.affinity, () => 0)}`;
+          ? `${t("qsProtagonist")} · ${fm.occupation || ""} · ${t("qsEnergy")} ${_nn(fm.energy, () => "--")}/${_nn(fm.max_energy, () => 100)}`
+          : `NPC · ${fm.occupation || ""} · ${t("dAffinity")} ${_nn(fm.affinity, () => 0)}`;
       }
 
       return `
         <div class="info-block ${isAttached ? "active-card" : ""}">
           <div class="info-head">
-            <h3>${c.roleType === "pc" ? "🧑‍🚀" : "🎭"} ${escapeHtml(fm.name || c.id)} ${isActivePc ? '<small style="color:var(--success)">(当前操纵)</small>' : ""}</h3>
-            <span class="btn-xs">${isAttached ? "本局已启用" : "未挂载"}</span>
+            <h3>${svgIcon(c.roleType === "pc" ? "i-user" : "i-masks")}${escapeHtml(fm.name || c.id)} ${isActivePc ? `<small style="color:var(--success)">${escapeHtml(t("dActivePc"))}</small>` : ""}</h3>
+            <span class="btn-xs">${escapeHtml(isAttached ? t("dAttached") : t("dNotAttached"))}</span>
           </div>
           <div class="info-sub">${escapeHtml(subText)} · ${escapeHtml(c.filename)}</div>
           ${expanded ? `<div class="story-card" style="padding:10px;margin:8px 0;">${renderMarkdown(c.body)}</div>` : ""}
           <div class="card-actions">
-            <button class="btn-xs" data-toggle-expand="char:${escapeHtml(c.key)}">${expanded ? "收起详情" : "查看档案"}</button>
-            <button class="btn-xs accent" data-toggle-char="${escapeHtml(c.key)}">${isAttached && attachedSet.size > 0 ? "移出本局" : "挂载到本局"}</button>
-            ${c.roleType === "pc" && !isActivePc ? `<button class="btn-xs accent" data-set-active-pc="${escapeHtml(c.key)}">设为当前主角</button>` : ""}
-            <button class="btn-xs" data-solo-start="${escapeHtml(c.key)}" data-char-name="${escapeHtml(fm.name || c.id)}">用ta开新局</button>
-            <button class="btn-xs" data-edit-char="${escapeHtml(c.key)}">编辑</button>
-            <button class="btn-xs danger" data-del-char="${escapeHtml(c.roleType)}:${escapeHtml(c.id)}">删除</button>
+            <button class="btn-xs" data-toggle-expand="char:${escapeHtml(c.key)}">${escapeHtml(expanded ? t("dHideDetail") : t("dViewProfile"))}</button>
+            <button class="btn-xs accent" data-toggle-char="${escapeHtml(c.key)}">${escapeHtml(isAttached && attachedSet.size > 0 ? t("dDetach") : t("dAttach"))}</button>
+            ${c.roleType === "pc" && !isActivePc ? `<button class="btn-xs accent" data-set-active-pc="${escapeHtml(c.key)}">${escapeHtml(t("dSetActivePc"))}</button>` : ""}
+            <button class="btn-xs" data-solo-start="${escapeHtml(c.key)}" data-char-name="${escapeHtml(fm.name || c.id)}">${escapeHtml(t("dSoloStart"))}</button>
+            <button class="btn-xs" data-edit-char="${escapeHtml(c.key)}">${escapeHtml(t("dEdit"))}</button>
+            <button class="btn-xs danger" data-del-char="${escapeHtml(c.roleType)}:${escapeHtml(c.id)}">${escapeHtml(t("deleteOk"))}</button>
           </div>
         </div>
       `;
@@ -661,26 +665,26 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           const repHtml = rep
             ? `
               <div class="story-card" style="padding:10px;margin-top:8px;font-size:12.5px;">
-                <div><strong>✅ 导入报告：${escapeHtml(rep.title)}</strong>（${escapeHtml(rep.sourceSpec)}）</div>
-                ${(rep.outputs || []).map((o) => `<div style="color:var(--success)">✔ 已写入 ${escapeHtml(o.filename)}</div>`).join("")}
-                ${(rep.warnings || []).map((w) => `<div style="color:var(--accent)">⚠️ ${escapeHtml(w)}</div>`).join("")}
-                ${(rep.unsupported || []).map((u) => `<div style="color:var(--accent)">ℹ️ 未启用字段（已保留原文件于 imports/）：${escapeHtml(u)}</div>`).join("")}
+                <div><strong>${svgIcon("i-check")}${escapeHtml(tr("dImportReport", { title: rep.title }))}</strong> (${escapeHtml(rep.sourceSpec)})</div>
+                ${(rep.outputs || []).map((o) => `<div style="color:var(--success)">${escapeHtml(tr("dWritten", { f: o.filename }))}</div>`).join("")}
+                ${(rep.warnings || []).map((w) => `<div style="color:var(--accent)">${svgIcon("i-alert")}${escapeHtml(w)}</div>`).join("")}
+                ${(rep.unsupported || []).map((u) => `<div style="color:var(--accent)">${svgIcon("i-info")}${escapeHtml(t("dUnsupported"))}${escapeHtml(u)}</div>`).join("")}
               </div>
             `
             : "";
           return `
             <div class="form-card">
               <div class="info-head">
-                <h3>📥 导入酒馆 PNG / JSON 资产</h3>
-                <button class="btn-xs" id="closeImportBox">关闭</button>
+                <h3>${svgIcon("i-folder")}${escapeHtml(t("dImportTitle"))}</h3>
+                <button class="btn-xs" id="closeImportBox">${escapeHtml(t("dClose"))}</button>
               </div>
-              <div class="info-sub">支持 SillyTavern V2/V3 PNG 角色卡（含头像、备选问候语、内嵌世界书）、独立世界书 JSON、约束预设 JSON，自动保留原件于 <code>imports/</code>。</div>
+              <div class="info-sub">${escapeHtml(t("dImportSub"))} <code>imports/</code></div>
               <div class="form-field">
                 <input type="file" id="stImportFile" accept=".png,.json" />
               </div>
               <div class="toolbar-row" style="margin-bottom:0;">
-                <button class="btn-sm primary" id="submitStImportBtn" type="button">🚀 解析并导入到工作区</button>
-                <button class="btn-sm" id="agentImportGuideBtn" type="button">🤖 交给 Agent 整理导入</button>
+                <button class="btn-sm primary" id="submitStImportBtn" type="button">${svgIcon("i-bolt")}${escapeHtml(t("dImportGo"))}</button>
+                <button class="btn-sm" id="agentImportGuideBtn" type="button">${svgIcon("i-chat")}${escapeHtml(t("dImportAgent"))}</button>
               </div>
               ${repHtml}
             </div>
@@ -690,15 +694,15 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     sheetBody.innerHTML = `
       <div class="toolbar-row">
-        <button class="btn-sm primary" id="trpgGenBtn" type="button">🎲 掷骰建卡</button>
-        <button class="btn-sm" id="toggleImportBtn" type="button">📥 导入PNG/JSON</button>
-        <button class="btn-sm" id="newCharFormBtn" type="button">＋ 手动新建</button>
-        <button class="btn-sm" id="aiCharBtn" type="button">✨ AI 建卡</button>
+        <button class="btn-sm primary" id="trpgGenBtn" type="button">${svgIcon("i-dice")}${escapeHtml(t("dRollChar"))}</button>
+        <button class="btn-sm" id="toggleImportBtn" type="button">${svgIcon("i-folder")}${escapeHtml(t("dImportBtnShort"))}</button>
+        <button class="btn-sm" id="newCharFormBtn" type="button">${svgIcon("i-plus")}${escapeHtml(t("dManualNew"))}</button>
+        <button class="btn-sm" id="aiCharBtn" type="button">${svgIcon("i-spark")}${escapeHtml(t("dAiChar"))}</button>
       </div>
       ${importBoxHtml}
       ${trpgGenHtml}
       ${formHtml}
-      ${cardsHtml || '<div class="info-block">暂无人物卡</div>'}
+      ${cardsHtml || `<div class="info-block">${escapeHtml(t("dNoChars"))}</div>`}
     `;
 
     _oc(document.getElementById("toggleImportBtn"), (_v322) => _v322.addEventListener("click", () => {
@@ -711,18 +715,18 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       render("chars");
     }));
     _oc(document.getElementById("agentImportGuideBtn"), (_v324) => _v324.addEventListener("click", () => {
-      switchToBuilder("我手里有一张酒馆角色卡或世界书（PNG/JSON），请教我如何放进 imports/ 或帮你直接解析导入并润色中文触发词。");
+      switchToBuilder(t("dBuilderImport"));
     }));
     _oc(document.getElementById("submitStImportBtn"), (_v325) => _v325.addEventListener("click", async () => {
       const inp = document.getElementById("stImportFile");
       const file = _oc(inp, (_v326) => _oc(_v326.files, (_v327) => _v327[0]));
-      if (!file) return showToast("请先选择 .png 或 .json 文件");
+      if (!file) return showToast(t("dPickPngJson"));
       try {
-        showToast("正在零依赖解包导入…");
+        showToast(t("dImporting"));
         const b64 = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result || ""));
-          reader.onerror = () => reject(new Error("读取本地文件失败"));
+          reader.onerror = () => reject(new Error(t("dLocalReadFail")));
           reader.readAsDataURL(file);
         });
         const json = await apiPost("/api/import", {
@@ -740,7 +744,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     _oc(document.getElementById("trpgGenBtn"), (_v328) => _v328.addEventListener("click", () => {
       const curSys = _oc(data.server, (_v329) => _v329.rulesystem) === "dnd5e" ? "dnd5e" : "coc7";
-      uiState.trpgGen = uiState.trpgGen ? null : { system: curSys, occupationKey: "detective", classKey: "rogue", age: 26, race: "人类", name: "", preview: null };
+      uiState.trpgGen = uiState.trpgGen ? null : { system: curSys, occupationKey: "detective", classKey: "rogue", age: 26, race: t("dRaceHuman"), name: "", preview: null };
       render("chars");
     }));
     _oc(document.getElementById("cancelTrpgGen"), (_v330) => _v330.addEventListener("click", () => {
@@ -767,7 +771,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       occupationKey: _oc(document.getElementById("trpgCocOcc"), (_v335) => _v335.value) || "detective",
       age: Number(_oc(document.getElementById("trpgCocAge"), (_v336) => _v336.value) || 26),
       classKey: _oc(document.getElementById("trpgDndClass"), (_v337) => _v337.value) || "rogue",
-      race: _oc(document.getElementById("trpgDndRace"), (_v338) => _v338.value.trim()) || "人类",
+      race: _oc(document.getElementById("trpgDndRace"), (_v338) => _v338.value.trim()) || t("dRaceHuman"),
       useStandardArray: true,
       save,
       bindToActiveCampaign: true,
@@ -811,7 +815,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           ...(cur.length > 0 ? { selectedCharacters: cur } : {}),
         });
         onStateUpdate(json, null, false);
-        showToast("已切换当前操纵主角");
+        showToast(t("dPcSwitched"));
       });
     });
 
@@ -820,7 +824,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       render("chars");
     }));
     _oc(document.getElementById("aiCharBtn"), (_v344) => _v344.addEventListener("click", () => {
-      switchToBuilder("我想新建一个人物卡（主角或 NPC）：\n名字：\n身份与外貌：\n性格与口癖：\n核心秘密：");
+      switchToBuilder(t("dBuilderNewChar"));
     }));
     _oc(document.getElementById("cancelCharEdit"), (_v345) => _v345.addEventListener("click", () => {
       uiState.editingChar = null;
@@ -884,7 +888,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const selected = [...new Set([...pcsKeys, key])];
         const json = await apiPost("/api/sessions/create", {
           type: "rp",
-          title: `与「${name}」的新篇章`,
+          title: tr("dSoloTitle", { name }),
           selectedCharacters: selected,
           selectedWorldbooks: (data.world || []).filter((w) => w.enabled).map((w) => w.id),
         });
@@ -926,21 +930,21 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           return `
             <div class="form-card">
               <div class="info-head">
-                <h3>${w.isNew ? "🌍 新建世界书条目" : `✏️ 编辑：${escapeHtml(w.title || w.id)}`}</h3>
-                <button class="btn-xs" id="cancelWorldEdit">取消</button>
+                <h3>${w.isNew ? `${svgIcon("i-plus")}${escapeHtml(t("dNewWorldTitle"))}` : `${svgIcon("i-rewrite")}${escapeHtml(tr("dEditNamed", { name: w.title || w.id }))}`}</h3>
+                <button class="btn-xs" id="cancelWorldEdit">${escapeHtml(t("dlgCancel"))}</button>
               </div>
-              <div class="form-field"><label>条目标题</label><input id="worldTitle" value="${escapeHtml(w.title || "")}" placeholder="例如：魔法体系 / 夜光镇法则" /></div>
-              <div class="form-field"><label>文件名 ID（英文/拼音，可留空自动生成）</label><input id="worldId" value="${escapeHtml(w.id || "")}" ${w.isNew ? "" : "disabled"} placeholder="例如：magic-rules" /></div>
+              <div class="form-field"><label>${escapeHtml(t("dEntryTitle"))}</label><input id="worldTitle" value="${escapeHtml(w.title || "")}" placeholder="${escapeHtml(t("dEntryTitlePh"))}" /></div>
+              <div class="form-field"><label>${escapeHtml(t("dFileIdLabel"))}</label><input id="worldId" value="${escapeHtml(w.id || "")}" ${w.isNew ? "" : "disabled"} placeholder="${escapeHtml(t("dEgPrefix"))}magic-rules" /></div>
               <div class="form-field">
-                <label>触发机制（类似 SillyTavern World Info）</label>
+                <label>${escapeHtml(t("dTriggerLabel"))}</label>
                 <select id="worldTriggerMode">
-                  <option value="constant" ${w.triggerMode !== "keyword" ? "selected" : ""}>常驻全局生效 (Constant)</option>
-                  <option value="keyword" ${w.triggerMode === "keyword" ? "selected" : ""}>关键词触发 (Keyword)</option>
+                  <option value="constant" ${w.triggerMode !== "keyword" ? "selected" : ""}>${escapeHtml(t("dTriggerConstant"))}</option>
+                  <option value="keyword" ${w.triggerMode === "keyword" ? "selected" : ""}>${escapeHtml(t("dTriggerKeyword"))}</option>
                 </select>
               </div>
-              <div class="form-field"><label>触发关键词（逗号分隔，常驻模式可留空）</label><input id="worldKeywords" value="${escapeHtml((w.keywords || []).join(", "))}" placeholder="例如：潮汐夜, 旧铜钥匙, 书店" /></div>
-              <div class="form-field"><label>世界书正文（Markdown）</label><textarea id="worldBody" style="min-height:140px;" placeholder="写下该条目的规则、地点或势力设定…">${escapeHtml(w.body || "")}</textarea></div>
-              <button class="btn-sm primary" id="submitWorldSave" type="button" style="width:100%;">💾 保存世界书到 world/</button>
+              <div class="form-field"><label>${escapeHtml(t("dKeywordsLabel"))}</label><input id="worldKeywords" value="${escapeHtml((w.keywords || []).join(", "))}" placeholder="${escapeHtml(t("dKeywordsPh"))}" /></div>
+              <div class="form-field"><label>${escapeHtml(t("dWorldBodyLabel"))}</label><textarea id="worldBody" style="min-height:140px;" placeholder="${escapeHtml(t("dWorldBodyPh"))}">${escapeHtml(w.body || "")}</textarea></div>
+              <button class="btn-sm primary" id="submitWorldSave" type="button" style="width:100%;">${svgIcon("i-check")}${escapeHtml(t("dSaveWorldTo"))} <code>world/</code></button>
             </div>
           `;
         })()
@@ -949,20 +953,20 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const cardsHtml = worldList.map((w) => {
       const expanded = uiState.expandedIds.has(`world:${w.id}`);
       const modeTag = w.triggerMode === "keyword" && _oc(w.keywords, (_v358) => _v358.length)
-        ? `关键词：${w.keywords.join("、")}`
-        : "常驻全局";
+        ? `${t("dKeywordsPrefix")}${w.keywords.join(t("dListSep"))}`
+        : t("dAlwaysOn");
       return `
         <div class="info-block ${w.enabled ? "active-card" : ""}">
           <div class="info-head">
-            <h3>📖 ${escapeHtml(w.title)}</h3>
-            <button class="btn-xs ${w.enabled ? "accent" : ""}" data-toggle-world="${escapeHtml(w.id)}" data-next-enabled="${!w.enabled}">${w.enabled ? "已启用" : "已停用"}</button>
+            <h3>${svgIcon("i-book")}${escapeHtml(w.title)}</h3>
+            <button class="btn-xs ${w.enabled ? "accent" : ""}" data-toggle-world="${escapeHtml(w.id)}" data-next-enabled="${!w.enabled}">${escapeHtml(w.enabled ? t("dEnabled") : t("dStopped"))}</button>
           </div>
           <div class="info-sub">${escapeHtml(modeTag)} · ${escapeHtml(w.filename)}</div>
           ${expanded ? `<div class="story-card" style="padding:10px;margin:8px 0;">${renderMarkdown(w.body)}</div>` : ""}
           <div class="card-actions">
-            <button class="btn-xs" data-toggle-expand="world:${escapeHtml(w.id)}">${expanded ? "收起内容" : "查看全文"}</button>
-            <button class="btn-xs" data-edit-world="${escapeHtml(w.id)}">编辑</button>
-            <button class="btn-xs danger" data-del-world="${escapeHtml(w.id)}">删除</button>
+            <button class="btn-xs" data-toggle-expand="world:${escapeHtml(w.id)}">${escapeHtml(expanded ? t("dHideContent") : t("dViewFull"))}</button>
+            <button class="btn-xs" data-edit-world="${escapeHtml(w.id)}">${escapeHtml(t("dEdit"))}</button>
+            <button class="btn-xs danger" data-del-world="${escapeHtml(w.id)}">${escapeHtml(t("deleteOk"))}</button>
           </div>
         </div>
       `;
@@ -970,11 +974,11 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     sheetBody.innerHTML = `
       <div class="toolbar-row">
-        <button class="btn-sm primary" id="newWorldFormBtn" type="button">＋ 新建世界书条目</button>
-        <button class="btn-sm" id="aiWorldBtn" type="button">✨ 找 AI 对话写世界书</button>
+        <button class="btn-sm primary" id="newWorldFormBtn" type="button">${svgIcon("i-plus")}${escapeHtml(t("dNewWorldTitle"))}</button>
+        <button class="btn-sm" id="aiWorldBtn" type="button">${svgIcon("i-spark")}${escapeHtml(t("dAiWorld"))}</button>
       </div>
       ${formHtml}
-      ${cardsHtml || '<div class="info-block">暂无世界书文件</div>'}
+      ${cardsHtml || `<div class="info-block">${escapeHtml(t("dNoWorlds"))}</div>`}
     `;
 
     _oc(document.getElementById("newWorldFormBtn"), (_v359) => _v359.addEventListener("click", () => {
@@ -982,7 +986,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       render("world");
     }));
     _oc(document.getElementById("aiWorldBtn"), (_v360) => _v360.addEventListener("click", () => {
-      switchToBuilder("我想新建或补充一条世界书设定（写进 world/ 目录）：\n标题：\n触发方式（常驻/关键词）：\n设定内容：");
+      switchToBuilder(t("dBuilderNewWorld"));
     }));
     _oc(document.getElementById("cancelWorldEdit"), (_v361) => _v361.addEventListener("click", () => {
       uiState.editingWorld = null;
@@ -1059,17 +1063,17 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     if (pcObj && sys === "coc7") {
       trpgPanelHtml = `
         <div class="info-block active-card">
-          <h3>🐙 调查员状态 · ${escapeHtml(pc.name || pcObj.id)}</h3>
+          <h3>${svgIcon("i-user")}${escapeHtml(t("dCocPanel"))} · ${escapeHtml(pc.name || pcObj.id)}</h3>
           <div class="stat-grid-trpg">
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>生命值 HP</span><span class="stat-card-val">${_nn(pc.hp, () => 10)} / ${_nn(pc.max_hp, () => 10)}</span></div>
+              <div class="stat-card-head"><span>${escapeHtml(t("dHp"))}</span><span class="stat-card-val">${_nn(pc.hp, () => 10)} / ${_nn(pc.max_hp, () => 10)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs danger" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) - 1}">-1</button>
                 <button class="btn-xs" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) + 1}">+1</button>
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>理智值 SAN</span><span class="stat-card-val">${_nn(pc.san, () => 55)} / ${_nn(pc.max_san, () => 99)}</span></div>
+              <div class="stat-card-head"><span>${escapeHtml(t("dSan"))}</span><span class="stat-card-val">${_nn(pc.san, () => 55)} / ${_nn(pc.max_san, () => 99)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs danger" data-adj-field="san" data-adj-val="${(Number(pc.san) || 0) - 5}">-5</button>
                 <button class="btn-xs danger" data-adj-field="san" data-adj-val="${(Number(pc.san) || 0) - 1}">-1</button>
@@ -1077,14 +1081,14 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>魔法值 MP</span><span class="stat-card-val">${_nn(pc.mp, () => 10)} / ${_nn(pc.max_mp, () => 10)}</span></div>
+              <div class="stat-card-head"><span>${escapeHtml(t("dMp"))}</span><span class="stat-card-val">${_nn(pc.mp, () => 10)} / ${_nn(pc.max_mp, () => 10)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs" data-adj-field="mp" data-adj-val="${(Number(pc.mp) || 0) - 1}">-1</button>
                 <button class="btn-xs" data-adj-field="mp" data-adj-val="${(Number(pc.mp) || 0) + 1}">+1</button>
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>幸运 Luck</span><span class="stat-card-val">${_nn(pc.luck, () => 50)}</span></div>
+              <div class="stat-card-head"><span>${escapeHtml(t("dLuck"))}</span><span class="stat-card-val">${_nn(pc.luck, () => 50)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs" data-adj-field="luck" data-adj-val="${(Number(pc.luck) || 0) - 5}">-5</button>
                 <button class="btn-xs" data-adj-field="luck" data-adj-val="${(Number(pc.luck) || 0) - 1}">-1</button>
@@ -1093,18 +1097,18 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             </div>
           </div>
           <div class="toolbar-row" style="margin-top:8px;margin-bottom:0;">
-            <button class="btn-sm" id="stateShortRestBtn" type="button">☕ 短休 (+1d3 MP)</button>
-            <button class="btn-sm primary" id="stateLongRestBtn" type="button">🛌 过夜休整 (+1 HP/满MP)</button>
+            <button class="btn-sm" id="stateShortRestBtn" type="button">${svgIcon("i-clock")}${escapeHtml(t("dCocShortRest"))}</button>
+            <button class="btn-sm primary" id="stateLongRestBtn" type="button">${svgIcon("i-moon")}${escapeHtml(t("dCocLongRest"))}</button>
           </div>
         </div>
       `;
     } else if (pcObj && sys === "dnd5e") {
       trpgPanelHtml = `
         <div class="info-block active-card">
-          <h3>🐉 冒险者面板 · ${escapeHtml(pc.name || pcObj.id)}</h3>
+          <h3>${svgIcon("i-shield")}${escapeHtml(t("dDndPanel"))} · ${escapeHtml(pc.name || pcObj.id)}</h3>
           <div class="stat-grid-trpg">
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>生命值 HP</span><span class="stat-card-val">${_nn(pc.hp, () => 10)} / ${_nn(pc.max_hp, () => 10)}</span></div>
+              <div class="stat-card-head"><span>${escapeHtml(t("dHp"))}</span><span class="stat-card-val">${_nn(pc.hp, () => 10)} / ${_nn(pc.max_hp, () => 10)}</span></div>
               <div class="stat-adj-row">
                 <button class="btn-xs danger" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) - 5}">-5</button>
                 <button class="btn-xs danger" data-adj-field="hp" data-adj-val="${(Number(pc.hp) || 0) - 1}">-1</button>
@@ -1112,25 +1116,25 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
               </div>
             </div>
             <div class="stat-card-trpg">
-              <div class="stat-card-head"><span>AC / 生命骰</span><span class="stat-card-val">AC ${_nn(pc.ac, () => 13)} · ${_nn(pc.hit_dice_left, () => 1)}/${_nn(pc.hit_dice_max, () => 1)}</span></div>
+              <div class="stat-card-head"><span>${escapeHtml(t("dAcHd"))}</span><span class="stat-card-val">AC ${_nn(pc.ac, () => 13)} · ${_nn(pc.hit_dice_left, () => 1)}/${_nn(pc.hit_dice_max, () => 1)}</span></div>
               <div class="stat-adj-row">
-                <button class="btn-xs" data-adj-field="gold" data-adj-val="${(Number(pc.gold) || 0) - 1}">💰 ${_nn(pc.gold, () => 0)} -1</button>
+                <button class="btn-xs" data-adj-field="gold" data-adj-val="${(Number(pc.gold) || 0) - 1}">${escapeHtml(t("dGold"))} ${_nn(pc.gold, () => 0)} -1</button>
                 <button class="btn-xs" data-adj-field="gold" data-adj-val="${(Number(pc.gold) || 0) + 5}">+5 GP</button>
               </div>
             </div>
             ${Number(pc.spell_slots_lv1_max) > 0 ? `
               <div class="stat-card-trpg" style="grid-column:1 / -1;">
-                <div class="stat-card-head"><span>1 环法术位</span><span class="stat-card-val">${_nn(pc.spell_slots_lv1, () => 0)} / ${_nn(pc.spell_slots_lv1_max, () => 0)}</span></div>
+                <div class="stat-card-head"><span>${escapeHtml(t("dSlotsLv1"))}</span><span class="stat-card-val">${_nn(pc.spell_slots_lv1, () => 0)} / ${_nn(pc.spell_slots_lv1_max, () => 0)}</span></div>
                 <div class="stat-adj-row">
-                  <button class="btn-xs danger" data-adj-field="spell_slots_lv1" data-adj-val="${(Number(pc.spell_slots_lv1) || 0) - 1}">消耗 -1</button>
-                  <button class="btn-xs" data-adj-field="spell_slots_lv1" data-adj-val="${(Number(pc.spell_slots_lv1) || 0) + 1}">恢复 +1</button>
+                  <button class="btn-xs danger" data-adj-field="spell_slots_lv1" data-adj-val="${(Number(pc.spell_slots_lv1) || 0) - 1}">${escapeHtml(t("dUse1"))}</button>
+                  <button class="btn-xs" data-adj-field="spell_slots_lv1" data-adj-val="${(Number(pc.spell_slots_lv1) || 0) + 1}">${escapeHtml(t("dRecover1"))}</button>
                 </div>
               </div>
             ` : ""}
           </div>
           <div class="toolbar-row" style="margin-top:8px;margin-bottom:0;">
-            <button class="btn-sm" id="stateShortRestBtn" type="button">⛺ 短休 (掷生命骰)</button>
-            <button class="btn-sm primary" id="stateLongRestBtn" type="button">🛌 长休 (满HP/法术位)</button>
+            <button class="btn-sm" id="stateShortRestBtn" type="button">${svgIcon("i-clock")}${escapeHtml(t("dDndShortRest"))}</button>
+            <button class="btn-sm primary" id="stateLongRestBtn" type="button">${svgIcon("i-moon")}${escapeHtml(t("dDndLongRest"))}</button>
           </div>
         </div>
       `;
@@ -1139,19 +1143,19 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     sheetBody.innerHTML = `
       ${trpgPanelHtml}
       <div class="info-block">
-        <h3>当前局势</h3>
+        <h3>${escapeHtml(t("dSituation"))}</h3>
         <div class="kv-grid">
-          <div class="kv-item"><span>时间天气</span>${escapeHtml([fm.day ? `第 ${fm.day} 天` : "", fm.time, fm.weather].filter(Boolean).join(" · "))}</div>
-          <div class="kv-item"><span>当前地点</span>${escapeHtml(fm.location || "-")}</div>
-          <div class="kv-item"><span>主角</span>${escapeHtml(pc.name || "-")}</div>
-          <div class="kv-item"><span>状态</span>${escapeHtml(pc.status || "-")}</div>
+          <div class="kv-item"><span>${escapeHtml(t("dTimeWeather"))}</span>${escapeHtml([fm.day ? tr("dDayN", { n: fm.day }) : "", fm.time, fm.weather].filter(Boolean).join(" · "))}</div>
+          <div class="kv-item"><span>${escapeHtml(t("dLocation"))}</span>${escapeHtml(fm.location || "-")}</div>
+          <div class="kv-item"><span>${escapeHtml(t("qsProtagonist"))}</span>${escapeHtml(pc.name || "-")}</div>
+          <div class="kv-item"><span>${escapeHtml(t("dStatus"))}</span>${escapeHtml(pc.status || "-")}</div>
         </div>
       </div>
-      ${quests.length ? `<div class="info-block"><h3>当前任务</h3><ul>${quests.map((q) => `<li>${escapeHtml(q)}</li>`).join("")}</ul></div>` : ""}
+      ${quests.length ? `<div class="info-block"><h3>${escapeHtml(t("dQuests"))}</h3><ul>${quests.map((q) => `<li>${escapeHtml(q)}</li>`).join("")}</ul></div>` : ""}
       <div class="info-block">
-        <h3>详细状态面板 (current_state.md)</h3>
+        <h3>${escapeHtml(t("dDetailState"))}</h3>
         <div class="story-card" style="padding:12px;">${renderMarkdown(_oc(data.currentState, (_v280) => _v280.body) || "")}</div>
-        <button class="action-btn" id="drawerArchiveBtn" type="button" style="border-color:var(--accent);color:var(--accent);">📦 一键章节归档（防失忆 + 压缩进 summary.md）</button>
+        <button class="action-btn" id="drawerArchiveBtn" type="button" style="border-color:var(--accent);color:var(--accent);">${svgIcon("i-archive")}${escapeHtml(t("dArchiveBtn"))}</button>
       </div>
     `;
     sheetBody.querySelectorAll("[data-adj-field]").forEach((btn) => {
@@ -1199,22 +1203,22 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       const activeCount = (p.blocks || []).filter((b) => b.enabled).length;
       const detailsHtml = `
         <div class="story-card" style="padding:10px;margin:8px 0;font-size:12.5px;">
-          ${p.systemPrompt ? `<p><strong>系统约束：</strong>${escapeHtml(p.systemPrompt)}</p>` : ""}
-          ${(p.blocks || []).map((b) => `<p>• <strong>${escapeHtml(b.name)}</strong>${b.enabled ? "" : "（未启用）"}：${escapeHtml(b.content)}</p>`).join("")}
-          ${p.postHistoryInstructions ? `<p><strong>后置约束：</strong>${escapeHtml(p.postHistoryInstructions)}</p>` : ""}
+          ${p.systemPrompt ? `<p><strong>${escapeHtml(t("dSysConstraint"))}</strong>${escapeHtml(p.systemPrompt)}</p>` : ""}
+          ${(p.blocks || []).map((b) => `<p>• <strong>${escapeHtml(b.name)}</strong>${b.enabled ? "" : escapeHtml(t("dDisabled"))}${escapeHtml(t("dColon"))}${escapeHtml(b.content)}</p>`).join("")}
+          ${p.postHistoryInstructions ? `<p><strong>${escapeHtml(t("dPostConstraint"))}</strong>${escapeHtml(p.postHistoryInstructions)}</p>` : ""}
           ${(p.unsupported || []).length ? `<p style="color:var(--accent)">ℹ️ ${escapeHtml(p.unsupported.join("；"))}</p>` : ""}
         </div>
       `;
       return `
         <div class="info-block ${p.enabled ? "active-card" : ""}">
           <div class="info-head">
-            <h3>🎛️ ${escapeHtml(p.name)}</h3>
-            <button class="btn-xs ${p.enabled ? "accent" : ""}" data-toggle-preset="${escapeHtml(p.id)}" data-next-enabled="${!p.enabled}">${p.enabled ? "已启用" : "已停用"}</button>
+            <h3>${svgIcon("i-sliders")}${escapeHtml(p.name)}</h3>
+            <button class="btn-xs ${p.enabled ? "accent" : ""}" data-toggle-preset="${escapeHtml(p.id)}" data-next-enabled="${!p.enabled}">${escapeHtml(p.enabled ? t("dEnabled") : t("dStopped"))}</button>
           </div>
-          <div class="info-sub">启用提示词块：${activeCount} 条 · ${escapeHtml(p.filename)}</div>
+          <div class="info-sub">${escapeHtml(tr("dActiveBlocks", { n: activeCount }))} · ${escapeHtml(p.filename)}</div>
           ${expanded ? detailsHtml : ""}
           <div class="card-actions">
-            <button class="btn-xs" data-toggle-expand="preset:${escapeHtml(p.id)}">${expanded ? "收起内容" : "查看预设详情"}</button>
+            <button class="btn-xs" data-toggle-expand="preset:${escapeHtml(p.id)}">${escapeHtml(expanded ? t("dHideContent") : t("dShowPreset"))}</button>
           </div>
         </div>
       `;
@@ -1222,24 +1226,24 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     sheetBody.innerHTML = `
       <div class="info-block">
-        <h3>📥 导入 SillyTavern 提示词预设 (JSON)</h3>
-        <div class="info-sub">支持兼容导入常见防抢话、人设约束与后置提示词预设文件（位于 <code>presets/</code>）。</div>
+        <h3>${svgIcon("i-folder")}${escapeHtml(t("dImportPreset"))}</h3>
+        <div class="info-sub">${escapeHtml(t("dImportPresetSub"))} <code>presets/</code></div>
         <div class="trpg-row" style="margin-bottom:0;">
           <input type="file" id="presetFileInput" accept=".json" style="flex:1;min-width:0;font-size:12px;" />
-          <button class="btn-xs accent" id="uploadPresetBtn" type="button">导入预设</button>
+          <button class="btn-xs accent" id="uploadPresetBtn" type="button">${escapeHtml(t("dImportBtn"))}</button>
         </div>
       </div>
-      ${cardsHtml || '<div class="info-block">暂无预设文件</div>'}
+      ${cardsHtml || `<div class="info-block">${escapeHtml(t("dNoPresets"))}</div>`}
     `;
 
     _oc(document.getElementById("uploadPresetBtn"), (_v377) => _v377.addEventListener("click", async () => {
       const file = _oc(document.getElementById("presetFileInput"), (_v378) => _oc(_v378.files, (_v379) => _v379[0]));
-      if (!file) return showToast("请选择预设 JSON 文件");
+      if (!file) return showToast(t("dPickPreset"));
       try {
         const b64 = await new Promise((resolve, reject) => {
           const r = new FileReader();
           r.onload = () => resolve(String(r.result || ""));
-          r.onerror = () => reject(new Error("读取失败"));
+          r.onerror = () => reject(new Error(t("dReadFail")));
           r.readAsDataURL(file);
         });
         const json = await apiPost("/api/import", { filename: file.name, base64: b64, kindHint: "preset" });
@@ -1310,6 +1314,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (u.ctrl !== token) return;
         u.httpStatus = res.status;
         u.authStatus = json.authStatus || null;
+        if (u.authStatus && typeof onAuthStatus === "function") onAuthStatus(u.authStatus);
         if (res.ok && json.ok) {
           u.status = "ok";
           u.rows = Array.isArray(json.rows) ? json.rows : [];
@@ -1362,6 +1367,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (res.ok && json.ok && json.report) {
           d.status = "ok";
           d.report = json.report;
+          if (json.report && json.report.authStatus && typeof onAuthStatus === "function") onAuthStatus(json.report.authStatus);
           uiState.doctorData = json.report;
         } else {
           d.status = "error";
@@ -1456,7 +1462,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     items.push(checkItem(_oc(r.agy, (a) => a.ok) ? "ok" : "bad", t("doctorAgy"), escapeHtml(_oc(r.agy, (a) => a.error) || "")));
     const authStatus = r.authStatus;
     const loginCmd = _oc(r.auth, (a) => a.loginCommand) || "agy login";
-    if (authStatus === "verified") items.push(checkItem("ok", t("doctorAuth"), escapeHtml(t("doctorAuthVerified"))));
+    if (!_oc(r.agy, (a) => a.ok) && !_oc(r.agy, (a) => a.bin)) items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("doctorAuthNeedsCli"))));
+    else if (authStatus === "verified") items.push(checkItem("ok", t("doctorAuth"), escapeHtml(t("doctorAuthVerified"))));
     else if (authStatus === "required") items.push(checkItem("bad", t("doctorAuth"), `${escapeHtml(t("doctorAuthRequired"))} <code>${escapeHtml(loginCmd)}</code>`));
     else if (authStatus === "unknown") items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("doctorAuthUnknown"))));
     else items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("modelSrcUnknown"))));
@@ -1502,7 +1509,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         <div class="info-sub">GravityTavern v${escapeHtml(server.manifestVersion || server.version || "4.x")} · ${escapeHtml(tr("modelsCount", { n: (data.models || []).length }))} ${sourceTag(modelSrc)}</div>
         ${cliHelp(agy, isLocalAdmin)}
         <button class="action-btn" id="refreshModelsBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("modelRefresh"))}</button>
-        <button class="action-btn" id="resetConvBtn" type="button">${svgIcon("i-rewrite")}重置当前跑团上下文（从档案无缝续接）</button>
+        <button class="action-btn" id="resetConvBtn" type="button">${svgIcon("i-rewrite")}${escapeHtml(t("dResetConv"))}</button>
       </div>
       <div class="info-block">
         <div class="info-head"><h3>${svgIcon("i-gauge")}${escapeHtml(t("usageTitle"))}</h3></div>
@@ -1516,19 +1523,19 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ${phoneHtml}
       ${isLocalAdmin ? `
         <div class="info-block">
-          <div class="info-head"><h3>${svgIcon("i-archive")}保留存档的安全更新</h3></div>
-          <div class="info-sub">更新时自动跳过 <code>characters/</code>、<code>world/</code>、<code>sessions/</code>、<code>state/</code> 与本机设备授权数据。</div>
+          <div class="info-head"><h3>${svgIcon("i-archive")}${escapeHtml(t("dSafeUpdate"))}</h3></div>
+          <div class="info-sub">${escapeHtml(t("dSafeUpdateSub"))} <code>characters/</code> <code>world/</code> <code>sessions/</code> <code>state/</code></div>
           <div class="trpg-row" style="margin-top:8px;">
             <input class="trpg-mini-input wide" id="updateRepoInput" type="text" value="${escapeHtml(_oc(uiState.updateInfo, (_v291) => _v291.githubRepo) || server.updateRepo || "")}" placeholder="owner/repo" aria-label="GitHub repo" />
-            <button class="btn-xs" id="checkUpdateBtn" type="button">检查新版</button>
-            <button class="btn-xs accent" id="applyUpdateBtn" type="button">保留存档更新</button>
+            <button class="btn-xs" id="checkUpdateBtn" type="button">${escapeHtml(t("dCheckUpdate"))}</button>
+            <button class="btn-xs accent" id="applyUpdateBtn" type="button">${escapeHtml(t("dApplyUpdate"))}</button>
           </div>
-          ${uiState.updateInfo ? `<div class="info-sub" style="margin-top:6px;">当前 v${escapeHtml(uiState.updateInfo.localVersion || server.manifestVersion || "4.0.0")} · 远程 v${escapeHtml(uiState.updateInfo.remoteVersion || "?")}${uiState.updateInfo.message ? ` · ${escapeHtml(uiState.updateInfo.message)}` : ""}</div>` : ""}
+          ${uiState.updateInfo ? `<div class="info-sub" style="margin-top:6px;">${escapeHtml(tr("dVersionLine", { local: uiState.updateInfo.localVersion || server.manifestVersion || "4.0.0", remote: uiState.updateInfo.remoteVersion || "?" }))}${uiState.updateInfo.message ? ` · ${escapeHtml(uiState.updateInfo.message)}` : ""}</div>` : ""}
         </div>
       ` : ""}
       <div class="info-block">
-        <div class="info-head"><h3>${svgIcon("i-scroll")}剧情长线摘要</h3></div>
-        <div class="story-card" style="padding:12px;">${renderMarkdown(data.summary || "暂无摘要")}</div>
+        <div class="info-head"><h3>${svgIcon("i-scroll")}${escapeHtml(t("dSummary"))}</h3></div>
+        <div class="story-card" style="padding:12px;">${renderMarkdown(data.summary || t("dNoSummary"))}</div>
       </div>
       ${urls.length && !isLocalAdmin ? "" : ""}
     `;
@@ -1565,18 +1572,19 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const qs = repo ? `?repo=${encodeURIComponent(repo)}` : "";
         const res = await fetch(`/api/update/check${qs}`, { cache: "no-store" });
         const json = await res.json();
-        if (!res.ok || !json.ok) throw new Error(json.error || "检查更新失败");
+        if (!res.ok || !json.ok) throw new Error(json.error || t("dCheckFail"));
         uiState.updateInfo = json.info;
         render("system");
-        showToast(_oc(json.info, (_v387) => _v387.hasUpdate) ? `发现新版本 v${json.info.remoteVersion}` : (_oc(json.info, (_v388) => _v388.message) || "当前已是最新版本"));
+        showToast(_oc(json.info, (_v387) => _v387.hasUpdate) ? tr("dNewVersion", { v: json.info.remoteVersion }) : (_oc(json.info, (_v388) => _v388.message) || t("dLatest")));
       } catch (err) { showToast(err.message); }
     }));
     _oc(document.getElementById("applyUpdateBtn"), (b) => b.addEventListener("click", async () => {
       const repo = _oc(document.getElementById("updateRepoInput"), (_v390) => _v390.value.trim()) || "";
-      if (!repo) return showToast("请先输入 GitHub 仓库 (owner/repo)，或直接用 update.bat --from <zip路径>");
-      if (!window.confirm(`确认从 ${repo} 安全更新程序代码吗？（人物卡、世界书、对话存档都会保留）`)) return;
+      if (!repo) return showToast(t("dNeedRepo"));
+      const okUp = await uiConfirm({ title: t("updateTitle"), body: tr("updateBody", { repo }), okText: t("updateOk") });
+      if (!okUp) return;
       try {
-        showToast("正在备份配置并拉取更新…");
+        showToast(t("dUpdating"));
         const json = await apiPost("/api/update/apply", { repo });
         onStateUpdate(json, null, false);
         showToast(json.message);
@@ -1604,7 +1612,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       });
       const res = await fetch(`/api/archives/read?${qs.toString()}`, { cache: "no-store" });
       const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || "读取归档失败");
+      if (!res.ok || !json.ok) throw new Error(json.error || t("dArchiveLoadFail"));
       av.result = json;
     } catch (err) {
       av.error = err.message;
@@ -1640,28 +1648,28 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       ? `
         <div class="form-card" style="padding:10px 12px;">
           <div class="form-field" style="margin-bottom:8px;">
-            <label>选择要查看的历史归档 / 实录文件</label>
+            <label>${escapeHtml(t("dArchivePick"))}</label>
             <select id="archiveFileSelect">
               ${archives.map((a) => {
                 const kb = Math.max(1, Math.round((a.sizeBytes || 0) / 1024));
-                return `<option value="${escapeHtml(a.filename)}" ${av.file === a.filename ? "selected" : ""}>${escapeHtml(a.title)} · ${a.turnCount}轮 · ${kb}KB</option>`;
+                return `<option value="${escapeHtml(a.filename)}" ${av.file === a.filename ? "selected" : ""}>${escapeHtml(a.title)} · ${escapeHtml(tr("dTurnCount", { n: a.turnCount }))} · ${kb}KB</option>`;
               }).join("")}
             </select>
           </div>
           <div class="trpg-row" style="margin-bottom:0;">
-            <input class="trpg-mini-input wide" id="archiveSearchInput" value="${escapeHtml(av.query)}" placeholder="搜索某句台词、人名或地名…" />
-            <button class="btn-xs accent" id="archiveSearchBtn" type="button">🔍 查找</button>
-            ${av.query ? `<button class="btn-xs" id="archiveClearSearchBtn" type="button">清空</button>` : ""}
+            <input class="trpg-mini-input wide" id="archiveSearchInput" value="${escapeHtml(av.query)}" placeholder="${escapeHtml(t("dSearchPh"))}" />
+            <button class="btn-xs accent" id="archiveSearchBtn" type="button">${escapeHtml(t("dFind"))}</button>
+            ${av.query ? `<button class="btn-xs" id="archiveClearSearchBtn" type="button">${escapeHtml(t("dClear"))}</button>` : ""}
           </div>
         </div>
       `
-      : `<div class="info-block">暂无可读的剧情实录或归档文件</div>`;
+      : `<div class="info-block">${escapeHtml(t("dNoArchives"))}</div>`;
 
     let bodyHtml = "";
     if (av.loading) {
-      bodyHtml = `<div class="loading-state">正在读取历史章节…</div>`;
+      bodyHtml = `<div class="loading-state">${escapeHtml(t("dLoadingChapters"))}</div>`;
     } else if (av.error) {
-      bodyHtml = `<div class="info-block" style="color:var(--danger);">读取失败：${escapeHtml(av.error)}</div>`;
+      bodyHtml = `<div class="info-block" style="color:var(--danger);">${escapeHtml(t("dReadFailed"))}${escapeHtml(av.error)}</div>`;
     } else if (av.result) {
       const r = av.result;
       const totalPages = Math.max(1, Math.ceil((r.total || 0) / (r.limit || 8)));
@@ -1669,37 +1677,37 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       const pagerHtml = r.total > 0
         ? `
           <div class="pager-row">
-            <span>共 ${r.total} 轮 · 第 ${curPage} / ${totalPages} 页</span>
+            <span>${escapeHtml(tr("dPager", { total: r.total, cur: curPage, pages: totalPages }))}</span>
             <div style="display:flex;gap:6px;">
-              <button class="btn-xs" id="archivePrevBtn" type="button" ${curPage <= 1 ? "disabled" : ""}>⬅️ 上一页</button>
-              <button class="btn-xs" id="archiveNextBtn" type="button" ${curPage >= totalPages ? "disabled" : ""}>下一页 ➡️</button>
+              <button class="btn-xs" id="archivePrevBtn" type="button" ${curPage <= 1 ? "disabled" : ""}>${escapeHtml(t("dPrevPage"))}</button>
+              <button class="btn-xs" id="archiveNextBtn" type="button" ${curPage >= totalPages ? "disabled" : ""}>${escapeHtml(t("dNextPage"))}</button>
             </div>
           </div>
         `
         : "";
 
-      const itemsHtml = (r.items || []).map((t, idx) => {
-        const bm = findBookmarkMatch(data, t.turnLabel, r.filename);
-        const expandKey = `arch:${r.filename}:${t.turnLabel}`;
-        const isLong = (t.dmText || "").length > 480;
+      const itemsHtml = (r.items || []).map((turn, idx) => {
+        const bm = findBookmarkMatch(data, turn.turnLabel, r.filename);
+        const expandKey = `arch:${r.filename}:${turn.turnLabel}`;
+        const isLong = (turn.dmText || "").length > 480;
         const expanded = uiState.expandedIds.has(expandKey);
-        const shownDm = !isLong || expanded ? t.dmText : `${t.dmText.slice(0, 480)}…`;
+        const shownDm = !isLong || expanded ? turn.dmText : `${turn.dmText.slice(0, 480)}…`;
         return `
           <div class="info-block">
             <div class="info-head">
-              <h3>📜 ${escapeHtml(t.turnLabel)}</h3>
+              <h3>${svgIcon("i-scroll")}${escapeHtml(turn.turnLabel)}</h3>
               <button class="fav-btn ${bm ? "active" : ""}" type="button" data-arch-fav="${idx}">
-                ${bm ? `★ 已精选 · ${escapeHtml(bm.category)}` : "☆ 精选此轮"}
+                ${bm ? `★ ${escapeHtml(tr("dBookmarked", { cat: bm.category }))}` : `☆ ${escapeHtml(t("dBookmarkThis"))}`}
               </button>
             </div>
-            ${t.playerText ? `<div class="archive-player-box"><strong>你：</strong>${escapeHtml(t.playerText)}</div>` : ""}
-            <div class="story-card" style="padding:10px;">${renderMarkdown(shownDm || "（无 DM 正文）")}</div>
-            ${isLong ? `<div class="card-actions"><button class="btn-xs" data-toggle-expand="${escapeHtml(expandKey)}">${expanded ? "收起全文" : "展开本轮完整剧情"}</button></div>` : ""}
+            ${turn.playerText ? `<div class="archive-player-box"><strong>${escapeHtml(t("dYou"))}</strong>${escapeHtml(turn.playerText)}</div>` : ""}
+            <div class="story-card" style="padding:10px;">${renderMarkdown(shownDm || t("dNoDm"))}</div>
+            ${isLong ? `<div class="card-actions"><button class="btn-xs" data-toggle-expand="${escapeHtml(expandKey)}">${escapeHtml(expanded ? t("dCollapse") : t("dExpandTurn"))}</button></div>` : ""}
           </div>
         `;
       }).join("");
 
-      bodyHtml = `${pagerHtml}${itemsHtml || '<div class="info-block">没有找到匹配的轮次内容</div>'}${pagerHtml}`;
+      bodyHtml = `${pagerHtml}${itemsHtml || `<div class="info-block">${escapeHtml(t("dNoMatch"))}</div>`}${pagerHtml}`;
     }
 
     sheetBody.innerHTML = `${selectorHtml}${bodyHtml}`;
@@ -1792,7 +1800,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     const catChipsHtml = `
       <div class="check-grid" style="margin-bottom:8px;">
-        <button class="cat-pill ${bv.category === "ALL" ? "active" : ""}" type="button" data-bm-filter="ALL">全部 (${counts.ALL})</button>
+        <button class="cat-pill ${bv.category === "ALL" ? "active" : ""}" type="button" data-bm-filter="ALL">${escapeHtml(tr("dAllCount", { n: counts.ALL }))}</button>
         ${categories.map((c) => `<button class="cat-pill ${bv.category === c ? "active" : ""}" type="button" data-bm-filter="${escapeHtml(c)}">${escapeHtml(c)} (${counts[c] || 0})</button>`).join("")}
       </div>
     `;
@@ -1800,18 +1808,18 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const manageHtml = bv.managingCats
       ? `
         <div class="form-card" style="padding:10px 12px;">
-          <div class="info-head"><h3>📂 管理精选分类</h3><button class="btn-xs" id="closeManageCats" type="button">收起</button></div>
+          <div class="info-head"><h3>${svgIcon("i-folder")}${escapeHtml(t("dManageCats"))}</h3><button class="btn-xs" id="closeManageCats" type="button">${escapeHtml(t("dCollapseShort"))}</button></div>
           <div class="trpg-row">
-            <input class="trpg-mini-input wide" id="newBmCatName" placeholder="输入新分类名称…" maxlength="20" />
-            <button class="btn-xs accent" id="addBmCatBtn" type="button">＋ 添加分类</button>
+            <input class="trpg-mini-input wide" id="newBmCatName" placeholder="${escapeHtml(t("dNewCatPh"))}" maxlength="20" />
+            <button class="btn-xs accent" id="addBmCatBtn" type="button">${svgIcon("i-plus")}${escapeHtml(t("dAddCat"))}</button>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
             ${categories.map((c) => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;">
-                <span>📁 ${escapeHtml(c)}（${counts[c] || 0} 条）</span>
+                <span>${svgIcon("i-folder")}${escapeHtml(tr("dCatCount", { c, n: counts[c] || 0 }))}</span>
                 <div style="display:flex;gap:5px;">
-                  <button class="btn-xs" data-rename-cat="${escapeHtml(c)}" type="button">改名</button>
-                  ${categories.length > 1 ? `<button class="btn-xs danger" data-del-cat="${escapeHtml(c)}" type="button">删除</button>` : ""}
+                  <button class="btn-xs" data-rename-cat="${escapeHtml(c)}" type="button">${escapeHtml(t("dRenameShort"))}</button>
+                  ${categories.length > 1 ? `<button class="btn-xs danger" data-del-cat="${escapeHtml(c)}" type="button">${escapeHtml(t("deleteOk"))}</button>` : ""}
                 </div>
               </div>
             `).join("")}
@@ -1831,14 +1839,14 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             <h3>⭐ ${escapeHtml(b.turnLabel)}</h3>
             <span class="module-tag">${escapeHtml(b.category)}</span>
           </div>
-          <div class="info-sub">${escapeHtml(b.campaignTitle || "跑团")} · 来源：${escapeHtml(b.sourceFile || "active_session.md")}</div>
-          ${b.note ? `<div class="bm-note-bar">📌 ${escapeHtml(b.note)}</div>` : ""}
-          ${b.playerText ? `<div class="archive-player-box"><strong>你：</strong>${escapeHtml(b.playerText)}</div>` : ""}
+          <div class="info-sub">${escapeHtml(b.campaignTitle || t("defaultCampaign"))} · ${escapeHtml(t("dSource"))}${escapeHtml(b.sourceFile || "active_session.md")}</div>
+          ${b.note ? `<div class="bm-note-bar">${svgIcon("i-pin")}${escapeHtml(b.note)}</div>` : ""}
+          ${b.playerText ? `<div class="archive-player-box"><strong>${escapeHtml(t("dYou"))}</strong>${escapeHtml(b.playerText)}</div>` : ""}
           <div class="story-card" style="padding:10px;">${renderMarkdown(shownDm || "")}</div>
           <div class="card-actions">
-            ${isLong ? `<button class="btn-xs" data-toggle-expand="${escapeHtml(expandKey)}" type="button">${expanded ? "收起" : "展开全文"}</button>` : ""}
-            <button class="btn-xs accent" data-edit-bm="${escapeHtml(b.id)}" type="button">✏️ 分类 / 备注</button>
-            <button class="btn-xs danger" data-del-bm="${escapeHtml(b.id)}" type="button">🗑️ 取消收藏</button>
+            ${isLong ? `<button class="btn-xs" data-toggle-expand="${escapeHtml(expandKey)}" type="button">${escapeHtml(expanded ? t("dCollapseShort") : t("dExpandAll"))}</button>` : ""}
+            <button class="btn-xs accent" data-edit-bm="${escapeHtml(b.id)}" type="button">${svgIcon("i-rewrite")}${escapeHtml(t("dEditBm"))}</button>
+            <button class="btn-xs danger" data-del-bm="${escapeHtml(b.id)}" type="button">${svgIcon("i-x")}${escapeHtml(t("dRemoveBm"))}</button>
           </div>
         </div>
       `;
@@ -1846,12 +1854,12 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
 
     sheetBody.innerHTML = `
       <div class="toolbar-row">
-        <input class="trpg-mini-input wide" id="bmSearchInput" value="${escapeHtml(bv.query)}" placeholder="搜索已收藏的名场面或备注…" />
-        <button class="btn-xs" id="toggleManageCatsBtn" type="button">📂 分类管理</button>
+        <input class="trpg-mini-input wide" id="bmSearchInput" value="${escapeHtml(bv.query)}" placeholder="${escapeHtml(t("dBmSearchPh"))}" />
+        <button class="btn-xs" id="toggleManageCatsBtn" type="button">${svgIcon("i-folder")}${escapeHtml(t("dCatManage"))}</button>
       </div>
       ${manageHtml}
       ${catChipsHtml}
-      ${itemsHtml || `<div class="info-block">这里还没有精选收藏～<br/><span style="color:var(--text-muted);font-size:12.5px;">可以在剧情主界面或「历史」归档查看器里，点击任意一轮右上角的 <strong>☆ 精选</strong> 收藏进来 ✨</span></div>`}
+      ${itemsHtml || `<div class="info-block">${escapeHtml(t("dNoBookmarks"))}<br/><span style="color:var(--text-muted);font-size:12.5px;">${escapeHtml(tr("dNoBookmarksSub", { b: t("bookmark") }))}</span></div>`}
     `;
 
     _oc(document.getElementById("bmSearchInput"), (_v409) => _v409.addEventListener("input", (ev) => {
@@ -1875,7 +1883,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     _oc(document.getElementById("addBmCatBtn"), (_v412) => _v412.addEventListener("click", async () => {
       try {
         const name = _oc(document.getElementById("newBmCatName"), (_v413) => _v413.value.trim());
-        if (!name) return showToast("请输入分类名称");
+        if (!name) return showToast(t("dNeedCatName"));
         const json = await apiPost("/api/bookmarks/categories", { action: "add", name });
         onStateUpdate(json, null, false);
         showToast(json.message);
@@ -1887,7 +1895,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       btn.addEventListener("click", async () => {
         try {
           const oldName = btn.dataset.renameCat;
-          const nextName = window.prompt("将分类重命名为：", oldName);
+          const nextName = await uiPrompt({ title: t("renameCatTitle"), value: oldName, okText: t("dlgSave") });
           if (!nextName || !nextName.trim() || nextName.trim() === oldName) return;
           const json = await apiPost("/api/bookmarks/categories", { action: "rename", name: oldName, newName: nextName.trim() });
           if (bv.category === oldName) bv.category = nextName.trim();

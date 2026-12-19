@@ -9,7 +9,7 @@
   <title>引力酒馆 · GravityTavern</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-256.png" />
-  <link rel="stylesheet" href="/styles.css?v=4.4" />
+  <link rel="stylesheet" href="/styles.css?v=4.6" />
 </head>
 <body>
   <!-- 界面图标（内联 SVG，不依赖系统 emoji 字体） -->
@@ -190,6 +190,7 @@
             <button class="mini-chip more-toggle" id="quickMoreBtn" type="button" aria-expanded="false" aria-controls="quickMorePanel"><svg class="icon"><use href="#i-more"/></svg><span data-i18n="moreTools">更多</span></button>
           </div>
 
+          <div class="quick-replies hidden" id="quickReplyRow" role="toolbar" data-i18n-aria="qrTitle" aria-label="快捷回复"></div>
           <div class="input-row">
             <textarea id="icInput" rows="1" data-i18n-placeholder="inputPlaceholderRp" placeholder="写下你的行动与台词…" data-i18n-aria="inputLabel" aria-label="输入内容" enterkeyhint="send"></textarea>
             <button class="send-btn" id="sendBtn" type="button" data-i18n-aria="sendBtn" aria-label="发送">
@@ -288,6 +289,16 @@
       <input type="range" id="bgDimRange" min="0" max="90" step="5" value="55" />
       <div class="set-note"><span data-i18n="bgLocalNote">图片只保存在这台设备的浏览器里，不会上传。</span> <button type="button" class="link-btn" id="bgRemoveBtn" data-i18n="bgRemove">移除图片</button></div>
     </div>
+    <div class="pop-section" data-i18n="setInteraction">交互</div>
+    <div class="set-row">
+      <span class="set-label" data-i18n="qrMode">点快捷回复时</span>
+      <div class="seg" role="group" data-i18n-aria="qrMode" aria-label="点快捷回复时">
+        <button type="button" data-set-qr="insert"><span data-i18n="qrModeInsert">填入输入框</span></button>
+        <button type="button" data-set-qr="send"><span data-i18n="qrModeSend">直接发送</span></button>
+      </div>
+    </div>
+    <button class="pop-item" id="editQuickRepliesBtn" type="button"><svg class="icon"><use href="#i-chat"/></svg><span data-i18n="qrEditTitle">编辑快捷回复</span><svg class="icon chev"><use href="#i-chev-right"/></svg></button>
+    <button class="pop-item fine-only" id="shortcutHelpBtn" type="button"><svg class="icon"><use href="#i-keyboard"/></svg><span data-i18n="kbBtn">快捷键</span><svg class="icon chev"><use href="#i-chev-right"/></svg></button>
     <button class="pop-item" id="resetReadingBtn" type="button"><svg class="icon"><use href="#i-refresh"/></svg><span data-i18n="resetReading">恢复默认阅读设置</span></button>
     <button class="pop-item" id="homeBtn" type="button"><svg class="icon"><use href="#i-home"/></svg><span data-i18n="homeOpen">回到首页</span><svg class="icon chev"><use href="#i-chev-right"/></svg></button>
   </section>
@@ -324,6 +335,7 @@
         </div>
         <button class="tb-btn home-close" id="closeHomeOverlayBtn" type="button" data-i18n-aria="homeBack" aria-label="回到当前"><svg class="icon"><use href="#i-x"/></svg></button>
       </div>
+      <div class="home-steps hidden" id="homeSteps"></div>
       <div class="home-entry-grid" id="homeEntryGrid"></div>
     </section>
   </div>
@@ -400,6 +412,6 @@
       }, 15000);
     })();
   </script>
-  <script src="/app.js?v=4.4" type="module"></script>
+  <script src="/app.js?v=4.6" type="module"></script>
 </body>
 </html>
