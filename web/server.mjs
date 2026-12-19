@@ -455,6 +455,7 @@ async function collectWorkspaceState(req = null) {
   const devSnap = deviceManager.getSnapshot();
   const isLocalAdmin = Boolean(req && isLoopbackRequest(req));
 
+  const urls = getNetworkUrls(PORT);
   const signature = crypto
     .createHash("sha1")
     .update(rawPlayerInput)
@@ -464,6 +465,8 @@ async function collectWorkspaceState(req = null) {
     .update(rawCurrentState)
     .update("\0")
     .update(rawActiveSession)
+    .update("\0")
+    .update(JSON.stringify([rawSummary, publicModules, urls]))
     .update("\0")
     .update(JSON.stringify(pcs.map((c) => [c.id, c.frontmatter, c.body])))
     .update("\0")
@@ -544,7 +547,7 @@ async function collectWorkspaceState(req = null) {
       lengthMode: cachedSession.lengthMode || "epic",
       activeChannel: cachedSession.activeChannel || "rp:default",
       agy: isLocalAdmin ? agyCaps : { available: agyCaps.available, assumedFallback: agyCaps.assumedFallback },
-      urls: getNetworkUrls(PORT),
+      urls,
       localUrl: `http://localhost:${PORT}`,
     },
   };
