@@ -202,19 +202,58 @@ const initialAgyBin = resolveAgyBinary();
 let agyCaps = buildFallbackCapabilities(initialAgyBin);
 let availableModels = [...FALLBACK_MODELS];
 let modelSource = "fallback";
+let lastScan = Date.now();
+let scanId = 0;
+let loginRequired = false;
+let modelIssue = null;
+
+function cliIssue() {
+  if (!agyCaps.bin) return process.env.AGY_BIN ? "AGY_BIN_INVALID" : "CLI_NOT_FOUND";
+  if (agyCaps.probeError) {
+    const error = agyCaps.probeError;
+    if (/超时|ETIMEDOUT/i.test(error)) return "CLI_TIMEOUT";
+    return (error.match(/EACCES|EPERM|ENOENT|ENOEXEC|EINVAL|exit -?\d+/i) || ["CLI_PROBE_FAILED"])[0];
+  }
+  return loginRequired ? "LOGIN_REQUIRED" : modelIssue;
+}
+
 async function refreshModels(bin, force = false) {
+  const id = scanId;
   const result = await probes.models(bin, force);
+  if (id !== scanId) return;
   availableModels = result.value;
   modelSource = result.source;
+  modelIssue = result.failure ? "MODELS_UNAVAILABLE" : null;
+  if (result.required) loginRequired = true;
 }
-if (initialAgyBin) {
-  probes.capabilities(initialAgyBin).then(caps => {
-    if (caps.available) {
-      agyCaps = caps;
-      return refreshModels(initialAgyBin);
-    }
-  }).catch(() => {});
+
+async function scanCli(bin, force = false) {
+  const id = ++scanId;
+  lastScan = Date.now();
+  let caps;
+  try {
+    caps = await probes.capabilities(bin, force);
+  } catch (err) {
+    caps = { ...buildFallbackCapabilities(null), bin, probeError: err.code || "CLI_PROBE_FAILED" };
+  }
+  if (id !== scanId) return;
+  if (bin !== agyCaps.bin) loginRequired = false;
+  agyCaps = caps;
+  if (caps.available) await refreshModels(bin, force);
+  else {
+    availableModels = [...FALLBACK_MODELS];
+    modelSource = "fallback";
+  }
 }
+
+function checkNewInstallation() {
+  if (agyCaps.bin || Date.now() - lastScan < 5000) return;
+  lastScan = Date.now();
+  const bin = resolveAgyBinary();
+  if (bin) scanCli(bin).catch(() => {});
+}
+
+if (initialAgyBin) scanCli(initialAgyBin).catch(() => {});
 
 function loadSessionMeta() {
   try {
@@ -485,7 +524,7 @@ async function collectWorkspaceState(req = null) {
     .update(JSON.stringify(archives.map((a) => [a.filename, a.turnCount, a.sizeBytes])))
     .update("\0")
     .update(JSON.stringify(checkpoints))
-    .update(JSON.stringify([modelSource, availableModels, lastTurnStats, agyCaps.available, activeJobId]))
+    .update(JSON.stringify([modelSource, availableModels, lastTurnStats, agyCaps.available, cliIssue(), activeJobId]))
     .update("\0")
     .update(JSON.stringify(isLocalAdmin ? {
       pending: devSnap.pending.map((p) => [p.id, p.name, p.ip]),
@@ -546,7 +585,7 @@ async function collectWorkspaceState(req = null) {
       executionMode: cachedSession.executionMode || "tavern",
       lengthMode: cachedSession.lengthMode || "epic",
       activeChannel: cachedSession.activeChannel || "rp:default",
-      agy: isLocalAdmin ? agyCaps : { available: agyCaps.available, assumedFallback: agyCaps.assumedFallback },
+      agy: isLocalAdmin ? { ...agyCaps, issue: cliIssue(), windows: process.platform === "win32" } : { available: agyCaps.available, assumedFallback: agyCaps.assumedFallback },
       urls,
       localUrl: `http://localhost:${PORT}`,
     },
@@ -648,8 +687,12 @@ function readJsonBody(req, maxBytes = 512 * 1024) {
 async function ensureAgyReady() {
   if (!agyCaps.available) {
     const bin = resolveAgyBinary();
-    agyCaps = await probes.capabilities(bin);
-    if (agyCaps.available) refreshModels(bin).catch(() => {});
+    const id = ++scanId;
+    const caps = await probes.capabilities(bin);
+    if (id === scanId) {
+      agyCaps = caps;
+      if (agyCaps.available) refreshModels(bin).catch(() => {});
+    }
   }
   return agyCaps.available;
 }
@@ -993,6 +1036,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "GET" && pathname === "/api/state") {
+    if (isLoopbackRequest(req)) checkNewInstallation();
     const clientSig = urlObj?.searchParams?.get("sig") || "";
     const state = await collectWorkspaceState(req);
     if (clientSig && clientSig === state.server.stateTag) {
@@ -1019,6 +1063,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       return;
     }
     const usage = await probes.usage(agyCaps.bin);
+    if (usage.authStatus !== "unknown") loginRequired = usage.authStatus === "required";
     if (usage.source === "fallback") {
       const timeout = usage.usageStatus === "timeout";
       sendJson(res, timeout ? 504 : 503, { ok: false, usageStatus: usage.usageStatus,
@@ -1193,6 +1238,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       return;
     }
     const report = await runDoctorChecks({ port: PORT, skipPortCheck: true });
+    if (report.authStatus !== "unknown") loginRequired = report.authStatus === "required";
     sendJson(res, 200, { ok: true, report });
     return;
   }
@@ -1202,41 +1248,11 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 403, { ok: false, error: "仅电脑本机管理员可执行 CLI 授权" });
       return;
     }
-    const bin = resolveAgyBinary();
-    if (process.platform === "win32") {
-      const cmdStr = bin
-        ? `& '${bin.replace(/'/g, "''")}'; Write-Host ''; Write-Host 'Completed! Return to GravityTavern and click Refresh.' -ForegroundColor Green`
-        : "irm https://antigravity.google/cli/install.ps1 | iex; agy";
-      const child = spawn("cmd.exe", ["/c", "start", "Antigravity CLI Setup", "powershell.exe", "-NoExit", "-Command", cmdStr], {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: false,
-      });
-      child.unref();
-      sendJson(res, 200, {
-        ok: true,
-        installed: Boolean(bin),
-        message: bin
-          ? "已在独立 PowerShell 窗口拉起 agy 交互登录，完成后点「重新检测」即可。"
-          : "已在独立 PowerShell 窗口启动官方 Antigravity CLI 安装与登录脚本，完成后点「重新检测」。",
-      });
-      return;
-    }
-    if (process.platform === "darwin") {
-      const script = bin ? `"${bin}"` : 'echo "Install Antigravity CLI first: https://antigravity.google"';
-      const child = spawn("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(script)}`], {
-        detached: true,
-        stdio: "ignore",
-      });
-      child.unref();
-      sendJson(res, 200, { ok: true, installed: Boolean(bin), message: "已在 Terminal 打开 agy 授权窗口，完成后点「重新检测」。" });
-      return;
-    }
-    sendJson(res, 200, {
-      ok: true,
-      installed: Boolean(bin),
-      message: bin ? `请在终端运行 ${bin} 完成登录，然后点「重新检测」。` : "请先安装 Antigravity CLI 后在终端运行 agy 登录。",
-    });
+    // Legacy clients get guidance without launching a shell or installer.
+    const installed = Boolean(resolveAgyBinary());
+    sendJson(res, 200, { ok: true, installed, message: installed
+      ? "已找到 CLI。请重新检测，仅在明确需要登录时在电脑终端运行 agy login。"
+      : "未找到 agy。请检查 PATH 或 AGY_BIN，未安装请访问 https://antigravity.google/docs/getting-started/?tab=cli ，然后重新检测。" });
     return;
   }
 
@@ -1696,10 +1712,13 @@ async function handleApiRequest(req, res, pathname, urlObj) {
 
   if (req.method === "POST" && pathname === "/api/models/refresh") {
     const bin = resolveAgyBinary();
-    agyCaps = await probes.capabilities(bin, true);
-    await refreshModels(bin, true);
+    await scanCli(bin, true);
+    if (loginRequired && agyCaps.available && !agyCaps.probeError) {
+      const usage = await probes.usage(agyCaps.bin, true);
+      if (usage.authStatus !== "unknown") loginRequired = usage.authStatus === "required";
+    }
     const state = await collectWorkspaceState(req);
-    const message = modelSource === "live" ? "已刷新 " + availableModels.length + " 个模型" :
+    const message = cliIssue() ? "请查看 CLI 排查提示 · " + cliIssue() : modelSource === "live" ? "已刷新 " + availableModels.length + " 个模型" :
       modelSource === "cache" ? "暂用上次模型列表" : "暂用内置列表，模型可用性待确认";
     sendJson(res, 200, { ok: true, message, ...state });
     return;

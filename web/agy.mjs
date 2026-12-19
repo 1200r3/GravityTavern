@@ -45,24 +45,23 @@ export function classifyModelGroup(id, label) {
   return "其他模型";
 }
 
-export function resolveAgyBinary() {
-  const candidates = [];
-  if (process.env.AGY_BIN) candidates.push(process.env.AGY_BIN);
-  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  candidates.push(path.join(localAppData, "agy", "bin", "agy.exe"));
-
-  for (const candidate of candidates) {
-    if (candidate && fs.existsSync(candidate)) return candidate;
-  }
-
-  const probe = spawnSync(process.platform === "win32" ? "where" : "which", ["agy"], {
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 3000,
-  });
-  if (probe.status === 0 && probe.stdout) {
-    const first = probe.stdout.split(/\r?\n/).find((line) => line.trim());
-    if (first) return first.trim();
+export function resolveAgyBinary(env = process.env, home = os.homedir()) {
+  const win = process.platform === "win32";
+  const dirs = [
+    ...(win ? [path.join(env.LOCALAPPDATA || home, "agy", "bin"),
+      path.join(home, "AppData", "Local", "agy", "bin")] : []),
+    ...String(env.PATH || "").split(path.delimiter).map(dir => dir.replace(/^"|"$/g, "")),
+    path.join(home, ".local", "bin"), path.join(home, ".agy", "bin"),
+    ...(win ? [] : ["/usr/local/bin", "/opt/homebrew/bin"]),
+  ];
+  const candidates = dirs.filter(dir => path.isAbsolute(dir)).map(dir => path.join(dir, win ? "agy.exe" : "agy"));
+  if (env.AGY_BIN) candidates.unshift(env.AGY_BIN.trim().replace(/^"|"$/g, ""));
+  for (const file of new Set(candidates)) {
+    try {
+      if (file && fs.statSync(file).isFile()) return path.resolve(file);
+    } catch (err) {
+      if (err.code === "EACCES" || err.code === "EPERM") return path.resolve(file);
+    }
   }
   return null;
 }
@@ -101,7 +100,7 @@ export function buildFallbackCapabilities(agyBin, probeError = null) {
 
 function parseCapabilitiesFromHelp(agyBin, helpText, status) {
   return {
-    available: status === 0 || helpText.length > 0,
+    available: status === 0,
     bin: agyBin,
     supportsSkipPermissions: helpText.includes("--dangerously-skip-permissions"),
     supportsInputFormat: helpText.includes("--input-format"),
@@ -201,13 +200,14 @@ export function fetchAvailableModels(agyBin) {
 }
 
 export function fetchAvailableModelsAsync(agyBin, fallback = FALLBACK_MODELS) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     if (!agyBin) return resolve([...fallback]);
     const child = spawn(agyBin, ["models"], {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
+    let stderr = "";
     let settled = false;
     const timer = setTimeout(() => {
       if (settled) return;
@@ -216,6 +216,7 @@ export function fetchAvailableModelsAsync(agyBin, fallback = FALLBACK_MODELS) {
       resolve([...fallback]);
     }, 45000);
     child.stdout.on("data", (c) => (stdout += c.toString("utf8")));
+    child.stderr.on("data", c => { stderr = (stderr + c.toString("utf8")).slice(-4096); });
     child.on("error", () => {
       if (settled) return;
       settled = true;
@@ -226,6 +227,9 @@ export function fetchAvailableModelsAsync(agyBin, fallback = FALLBACK_MODELS) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (code !== 0 && !fallback.length && /unauthenticated|not logged in|login required|please (sign|log) in/i.test(stderr + stdout)) {
+        return reject(new Error("login required"));
+      }
       const models = code === 0 ? parseModelsText(stdout) : [];
       resolve(models.length > 0 ? models : [...fallback]);
     });
@@ -260,8 +264,8 @@ export function fetchUsageAsync(agyBin) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (code !== 0 && !stdout.trim()) {
-        return reject(new Error(stderr.trim() || `usage exited with ${code}`));
+      if (code !== 0) {
+        return reject(new Error(stderr.trim() || stdout.trim() || `usage exited with ${code}`));
       }
       const rows = stdout
         .split(/\r?\n/)

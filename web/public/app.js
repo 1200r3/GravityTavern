@@ -1,5 +1,5 @@
-import { escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.3";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.3";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.4";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.4";
 
 function svgIcon(id, extraClass) {
   return `<svg class="icon${extraClass ? ` ${extraClass}` : ""}" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -1638,13 +1638,11 @@ function noticeHtml(kind, icon, title, body, actions) {
 function renderStory(data) {
   appState.renderedFavEntries = [];
   const blocks = [];
-  if (!_oc(data.server, (_v138) => _oc(_v138.agy, (_v139) => _v139.available))) {
-    if (_oc(data.server, (_v140) => _v140.isLocalAdmin)) {
-      blocks.push(noticeHtml("is-warn", "i-alert", t("agyMissingAdmin"), t("agyMissingAdminSub"),
-        `<button class="btn-xs solid" id="launchAgyAuthBtn" type="button">${escapeHtml(t("agyLaunchLogin"))}</button>
-         <button class="btn-xs" id="recheckAgyAuthBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("agyRecheck"))}</button>`));
-    } else {
-      blocks.push(noticeHtml("is-warn", "i-alert", t("agyMissingRemote"), t("agyMissingRemoteSub"), ""));
+  const help = cliHelp(data.server.agy || {}, data.server.isLocalAdmin);
+  if (help) {
+    blocks.push(help);
+    if (data.server.isLocalAdmin) {
+      blocks.push(`<div class="error-actions"><button class="btn-xs" id="recheckAgyAuthBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("agyRecheck"))}</button><span id="cliFeedback" role="status"></span></div>`);
     }
   }
 
@@ -1686,21 +1684,23 @@ function renderStory(data) {
 
   el.storyContainer.innerHTML = blocks.join("");
 
-  _oc(document.getElementById("launchAgyAuthBtn"), (_v150) => _v150.addEventListener("click", async () => {
-    try {
-      const json = await apiPost("/api/setup/agy-login", {});
-      showToast(json.message);
-    } catch (err) { showToast(err.message); }
-  }));
-  _oc(document.getElementById("recheckAgyAuthBtn"), (_v151) => _v151.addEventListener("click", async () => {
+  const recheck = document.getElementById("recheckAgyAuthBtn");
+  if (recheck) recheck.addEventListener("click", async () => {
+    recheck.disabled = true;
+    const feedback = document.getElementById("cliFeedback");
+    feedback.textContent = t("cliChecking");
     try {
       const json = await apiPost("/api/models/refresh", {});
       appState.data = json;
       renderHeader(json);
       renderStory(json);
-      showToast(_oc(json.server, (_v152) => _oc(_v152.agy, (_v153) => _v153.available)) ? t("agyReady") : t("agyStillMissing"));
-    } catch (err) { showToast(err.message); }
-  }));
+      showToast(cliHelp(json.server.agy, true) ? t("cliRetry") : json.message);
+    } catch (err) {
+      feedback.textContent = err.message + " · " + t("cliNetwork");
+    } finally {
+      recheck.disabled = false;
+    }
+  });
 
   el.storyContainer.querySelectorAll("[data-launch-world]").forEach((btn) => {
     btn.addEventListener("click", () => {

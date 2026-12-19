@@ -1008,3 +1008,8 @@ html[data-bg="oled"][data-theme="dark"] { --bg: #000; --bg-elevated: #0b0b0e; --
 html[data-bg="image"] .main-col { background-image: var(--bg-img, none); background-size: cover; background-position: center; }
 html[data-bg="image"] .main-col::before { background: var(--bg); opacity: var(--bg-dim); }
 html[data-bg="image"] .top-bar, html[data-bg="image"] .composer-wrap { background: var(--bg-elevated); }
+
+.cli-help { min-width: 0; overflow-wrap: anywhere; }
+.cli-help code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; user-select: text; }
+.cli-help summary { cursor: pointer; margin-top: 8px; }
+.cli-help details p { user-select: text; }
