@@ -2,196 +2,382 @@
 <html lang="zh-CN" data-theme="dark" data-visual="study">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#141318" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#121117" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="format-detection" content="telephone=no" />
   <title>引力酒馆 · GravityTavern</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-256.png" />
-  <link rel="stylesheet" href="/styles.css?v=4.2" />
+  <link rel="stylesheet" href="/styles.css?v=4.3" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- 顶部紧凑状态栏 -->
-    <header class="top-bar">
-      <div class="top-meta" id="topMeta" role="button" tabindex="0" title="点击展开状态与档案">
-        <div class="top-title-row">
-          <span class="turn-badge" id="turnBadge">T0</span>
-          <span class="location-text" id="locationText">加载中…</span>
+  <!-- 界面图标（内联 SVG，不依赖系统 emoji 字体） -->
+  <svg class="icon-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h11"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12l14-7-4.5 14-3-5.5L5 12z"/><path d="M11.5 13.5L19 5"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-ooc" viewBox="0 0 24 24"><path d="M8.5 5.5C6 5.5 6 8 6 9.5S5 12 3.5 12C5 12 6 12.5 6 14.5s0 4 2.5 4M15.5 5.5c2.5 0 2.5 2.5 2.5 4s1 2.5 2.5 2.5c-1.5 0-2.5.5-2.5 2.5s0 4-2.5 4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 19.5s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5.5 13.5H12L11 21l7.5-10.5H12L13 3z"/></symbol>
+    <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7h9M18 7h1M5 17h3M12 17h7"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8M17.5 14.3c1.6.6 2.7 2.2 3 4.7"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4.5 5.5A2 2 0 0 1 6.5 4H12v15.5H6.5a2 2 0 0 0-2 1.2V5.5zM19.5 5.5A2 2 0 0 0 17.5 4H12v15.5h5.5a2 2 0 0 1 2 1.2V5.5z"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.8 3.5v3.6h-3.6M6.2 20.5v-3.6h3.6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 17.8h2"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2M20 14v.01M14 20h.01M17 17h3v3h-3z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.9-7 9-4-1.1-7-4.6-7-9V6.3l7-2.8z"/><path d="M9 12l2.2 2.2L15.5 10"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3L12 4z"/><path d="M12 10v4.5M12 17.2v.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9L12 3.5z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5"/><path d="M6.5 9.5V19h11V9.5"/><path d="M10 19v-5h4v5"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="7" cy="5.5" r="2"/><circle cx="7" cy="18.5" r="2"/><circle cx="17" cy="8" r="2"/><path d="M7 7.5v9M17 10c0 4-4.5 3.5-8.5 6.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.3.7-3.9 3.7 1 5.3L12 16.2 7.2 18.7l1-5.3-3.9-3.7 5.3-.7L12 4z"/></symbol>
+    <symbol id="i-rewrite" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/><path d="M12 9v3.2l2 1.6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7.5L4.5 12 9 16.5"/><path d="M4.5 12H15a4.5 4.5 0 0 1 0 9h-2"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="M9.5 6.5L15 12l-5.5 5.5"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.4-1.2-1.6-1.2-2.8 0-1 .8-1.6 1.9-1.6h1.8a4.2 4.2 0 0 0 4.2-4.2C20.5 6.6 16.7 3.5 12 3.5z"/><circle cx="8" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="7.8" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a7.5 7.5 0 0 1 11 0M9.5 16a3.2 3.2 0 0 1 5 0"/><path d="M12 19.2v.01"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M10 10h4v4h-4zM9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.3 17a8.5 8.5 0 1 1 15.4 0"/><path d="M12 13.5l3.5-4"/><circle cx="12" cy="14" r="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-7.5L7 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M8 10h8M8 13h5"/></symbol>
+    <symbol id="i-console" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 10l2.5 2-2.5 2M12 14.5h4.5"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-3.8L6 20V5a1 1 0 0 1 1-1z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/><path d="M12 8v4.2l3 1.8"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.01"/></symbol>
+    <symbol id="i-masks" viewBox="0 0 24 24"><path d="M4 5.5c2.7 1 5.3 1 8 0v5.2c0 3.2-1.8 5.6-4 5.6s-4-2.4-4-5.6V5.5z"/><path d="M12.5 9.5c2.5.9 5 .9 7.5 0v4.5c0 3-1.7 5.2-3.8 5.2-1.5 0-2.8-1.1-3.4-2.7"/><path d="M6.3 9.3h1.2M9 9.3h1.2M6.5 12.8c.9.8 2.1.8 3 0"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7l-1.1 1.1"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.8 2.8a4 4 0 0 0 5.7 5.7l1.1-1.1"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8"/></symbol>
+  </svg>
+
+  <div class="app-shell" id="appShell">
+    <!-- 侧栏：桌面常驻；平板/手机为抽出式菜单 -->
+    <aside class="side-rail" id="sideRail" aria-label="存档与工具">
+      <div class="rail-head">
+        <div class="rail-brand">
+          <img class="rail-logo" src="/icon.svg" alt="" width="30" height="30" />
+          <div class="rail-brand-text">
+            <strong data-i18n="appName">引力酒馆</strong>
+            <span id="railVersion">GravityTavern</span>
+          </div>
         </div>
-        <div class="top-sub-row">
-          <span id="timeText">--:--</span>
-        </div>
+        <button class="tb-btn rail-close" id="railCloseBtn" type="button" data-i18n-aria="close" aria-label="关闭">
+          <svg class="icon"><use href="#i-x"/></svg>
+        </button>
       </div>
 
-      <div class="top-actions">
-        <button class="icon-btn" id="homeBtn" type="button" title="首页 / Home">🏠</button>
-        <button class="icon-pill" id="langCycleBtn" type="button" title="切换界面语言 / Language">🌐 中</button>
-        <button class="icon-pill" id="skinCycleBtn" type="button" title="切换视觉风格 / Theme Style">
-          <span id="skinLabel">📖 书房</span>
+      <div class="rail-actions">
+        <button class="btn-primary rail-new" id="quickNewSaveBtn" type="button">
+          <svg class="icon"><use href="#i-plus"/></svg><span data-i18n="newSave">开新档</span>
         </button>
-        <button class="icon-pill" id="viewModeBtn" type="button" title="切换对话流 / 仅本轮">
-          <span id="viewModeLabel">对话</span>
-        </button>
-        <button class="icon-btn" id="themeBtn" type="button" aria-label="切换明暗主题">☀️</button>
-        <button class="icon-btn primary-tint badge-host" id="drawerBtn" type="button" aria-label="打开管理抽屉">
-          📋<span class="notif-dot hidden" id="pendingBadgeDot"></span>
+        <button class="tb-btn" id="manageSessionsBtn" type="button" data-i18n-title="manageSessions" title="管理存档" data-i18n-aria="manageSessions" aria-label="管理存档">
+          <svg class="icon"><use href="#i-folder"/></svg>
         </button>
       </div>
-    </header>
 
-    <!-- 会话切换 + 统一模型(含档位)切换控制条 -->
-    <div class="switcher-bar">
-      <div class="switcher-group channel-group">
-        <select id="channelSelect" class="compact-select" aria-label="切换会话"></select>
-        <button class="mini-square-btn" id="quickNewSaveBtn" type="button" title="一键开新档">＋</button>
-        <button class="icon-pill" id="manageSessionsBtn" type="button" data-i18n="manageSessions" title="打开会话与存档管理">🗂️ 会话管理</button>
-      </div>
-      <div class="switcher-group model-group">
-        <select id="modelSelect" class="compact-select" aria-label="切换模型与思考档位"></select>
-      </div>
+      <nav class="rail-body" aria-label="会话列表">
+        <div class="rail-label" data-i18n="railCampaigns">跑团存档</div>
+        <div class="rail-list" id="railCampaignList" role="list"></div>
+        <div class="rail-label" data-i18n="railChats">直接对话</div>
+        <div class="rail-list" id="railChatList" role="list"></div>
+      </nav>
+
+      <nav class="rail-tools" aria-label="管理">
+        <button class="rail-tool" type="button" data-open-tab="chars"><svg class="icon"><use href="#i-users"/></svg><span data-i18n="tabChars">人物</span></button>
+        <button class="rail-tool" type="button" data-open-tab="world"><svg class="icon"><use href="#i-book"/></svg><span data-i18n="tabWorld">世界书</span></button>
+        <button class="rail-tool" type="button" data-open-tab="presets"><svg class="icon"><use href="#i-sliders"/></svg><span data-i18n="tabPresets">预设</span></button>
+        <button class="rail-tool" type="button" data-open-tab="archives"><svg class="icon"><use href="#i-history"/></svg><span data-i18n="tabArchives">历史</span></button>
+        <button class="rail-tool" type="button" data-open-tab="bookmarks"><svg class="icon"><use href="#i-bookmark"/></svg><span data-i18n="tabBookmarks">精选</span></button>
+        <button class="rail-tool" type="button" data-open-tab="system"><svg class="icon"><use href="#i-console"/></svg><span data-i18n="tabSystem">控制台</span></button>
+      </nav>
+
+      <div class="rail-foot" id="railConnectCard"></div>
+    </aside>
+    <div class="rail-scrim hidden" id="railScrim"></div>
+
+    <div class="main-col">
+      <header class="top-bar">
+        <button class="tb-btn menu-btn badge-host" id="menuBtn" type="button" data-i18n-aria="openMenu" aria-label="打开菜单" aria-controls="sideRail" aria-expanded="false">
+          <svg class="icon"><use href="#i-menu"/></svg>
+          <span class="notif-dot hidden" id="pendingBadgeDot"></span>
+        </button>
+
+        <div class="top-meta" id="topMeta" role="button" tabindex="0" data-i18n-title="openStatus" title="查看角色状态与档案">
+          <div class="top-title-row">
+            <span class="turn-badge" id="turnBadge">T0</span>
+            <span class="location-text" id="locationText" data-i18n="loadingShort">加载中…</span>
+          </div>
+          <div class="top-sub-row"><span id="timeText">--:--</span></div>
+        </div>
+
+        <div class="top-actions">
+          <button class="tb-btn tb-connect hidden" id="connectBtn" type="button" data-i18n-aria="connectPhone" aria-label="连接手机">
+            <svg class="icon"><use href="#i-phone"/></svg>
+            <span class="tb-label" data-i18n="connectShort">连接手机</span>
+            <span class="status-dot" id="connectDot"></span>
+          </button>
+          <button class="tb-btn" id="settingsBtn" type="button" data-i18n-aria="displaySettings" aria-label="显示设置" aria-haspopup="true" aria-expanded="false" aria-controls="settingsMenu">
+            <svg class="icon"><use href="#i-more"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 电脑端：手机请求授权提醒条 -->
+      <div class="lan-alert-bar hidden" id="lanPendingBanner" role="status"></div>
+
+      <main class="story-viewport" id="storyViewport" tabindex="-1">
+        <div class="story-container" id="storyContainer" aria-live="polite">
+          <div class="loading-state"><span class="spinner"></span><span data-i18n="loading">正在读取剧本与档案…</span></div>
+        </div>
+      </main>
+
+      <footer class="composer-wrap" id="composerWrap">
+        <div class="composer-inner">
+          <div class="sub-panel hidden" id="turnJumpPanel"></div>
+          <div class="sub-panel hidden" id="statusShortcutPanel"></div>
+          <div class="sub-panel hidden" id="dicePanel">
+            <div id="diceTrayBody"></div>
+            <div class="dice-result hidden" id="diceResultBox"></div>
+          </div>
+          <div class="sub-panel hidden" id="oocPanel">
+            <input class="ooc-input" id="oocInput" type="text" data-i18n-placeholder="oocPlaceholder" placeholder="后台 OOC 指令（如：改设定 / 请求检定 / 切换叙事风格）" data-i18n-aria="oocLabel" aria-label="后台 OOC 指令" />
+          </div>
+
+          <!-- 更多工具：按用途分组，不再藏在横向滚动条后面 -->
+          <div class="sub-panel more-panel hidden" id="quickMorePanel">
+            <div class="more-grid">
+              <button class="more-item mini-chip rp-only" id="lengthModeBtn" type="button"><svg class="icon"><use href="#i-scroll"/></svg><span><span class="mi-cap" data-i18n="capLength">篇幅</span><span id="lengthModeLabel">长卷</span></span></button>
+              <button class="more-item mini-chip" id="execModeBtn" type="button"><svg class="icon"><use href="#i-bolt"/></svg><span><span class="mi-cap" data-i18n="capExec">生成方式</span><span id="execModeLabel">单次直出</span></span></button>
+              <button class="more-item mini-chip rp-only" id="quickPresetBtn" type="button"><svg class="icon"><use href="#i-sliders"/></svg><span data-i18n="tabPresets">预设</span></button>
+              <button class="more-item mini-chip rp-only" id="quickCharsBtn" type="button"><svg class="icon"><use href="#i-users"/></svg><span data-i18n="tabChars">人物</span></button>
+              <button class="more-item mini-chip rp-only" id="quickWorldBtn" type="button"><svg class="icon"><use href="#i-book"/></svg><span data-i18n="tabWorld">世界书</span></button>
+              <button class="more-item mini-chip rp-only" id="archiveBtn" type="button"><svg class="icon"><use href="#i-archive"/></svg><span data-i18n="archiveBtn">归档</span></button>
+              <button class="more-item mini-chip" id="refreshBtn" type="button"><svg class="icon"><use href="#i-refresh"/></svg><span data-i18n="refreshBtn">同步</span></button>
+              <button class="more-item mini-chip chat-only hidden" id="clearChatBtn" type="button"><svg class="icon"><use href="#i-x"/></svg><span data-i18n="clearChat">清空对话</span></button>
+            </div>
+          </div>
+
+          <div class="tool-row" id="unifiedQuickBar">
+            <label class="model-pill" data-i18n-title="modelPick" title="切换模型与思考档位">
+              <svg class="icon"><use href="#i-cpu"/></svg>
+              <select id="modelSelect" data-i18n-aria="modelPick" aria-label="切换模型与思考档位"></select>
+              <svg class="icon chev"><use href="#i-chev-down"/></svg>
+            </label>
+            <span class="model-note hidden" id="modelNote"></span>
+            <button class="mini-chip rp-only hidden" id="statusShortcutBtn" type="button" aria-expanded="false"><svg class="icon"><use href="#i-heart"/></svg><span id="statusShortcutLabel">--</span></button>
+            <button class="mini-chip rp-only" id="toggleDiceBtn" type="button" aria-expanded="false"><svg class="icon"><use href="#i-dice"/></svg><span id="diceBtnLabel" data-i18n="diceBtn">掷骰</span></button>
+            <button class="mini-chip rp-only" id="toggleOocBtn" type="button" aria-expanded="false"><svg class="icon"><use href="#i-ooc"/></svg><span>OOC</span></button>
+            <button class="mini-chip rp-only" id="turnJumpBtn" type="button" aria-expanded="false"><svg class="icon"><use href="#i-pin"/></svg><span data-i18n="jumpTurnBtn">跳轮</span></button>
+            <button class="mini-chip rp-only hidden" id="loadSampleBtn" type="button"><svg class="icon"><use href="#i-spark"/></svg><span data-i18n="loadSample">填入示例</span></button>
+            <button class="mini-chip chat-only hidden" id="tplCharBtn" type="button"><svg class="icon"><use href="#i-user"/></svg><span data-i18n="tplChar">建人物卡</span></button>
+            <button class="mini-chip chat-only hidden" id="tplWorldBtn" type="button"><svg class="icon"><use href="#i-book"/></svg><span data-i18n="tplWorld">建世界书</span></button>
+            <button class="mini-chip chat-only hidden" id="tplResetBtn" type="button"><svg class="icon"><use href="#i-refresh"/></svg><span data-i18n="tplReset">换题材</span></button>
+            <button class="mini-chip more-toggle" id="quickMoreBtn" type="button" aria-expanded="false" aria-controls="quickMorePanel"><svg class="icon"><use href="#i-more"/></svg><span data-i18n="moreTools">更多</span></button>
+          </div>
+
+          <div class="input-row">
+            <textarea id="icInput" rows="1" data-i18n-placeholder="inputPlaceholderRp" placeholder="写下你的行动与台词…" data-i18n-aria="inputLabel" aria-label="输入内容" enterkeyhint="send"></textarea>
+            <button class="send-btn" id="sendBtn" type="button" data-i18n-aria="sendBtn" aria-label="发送">
+              <svg class="icon"><use href="#i-send"/></svg><span class="send-label" data-i18n="sendBtn">发送</span>
+            </button>
+          </div>
+          <div class="composer-hint" id="composerHint"></div>
+        </div>
+      </footer>
     </div>
-
-    <!-- 电脑端专属：手机请求授权实时提醒条（仅 localhost 可见） -->
-    <div class="lan-alert-bar hidden" id="lanPendingBanner"></div>
-
-    <!-- 剧情 / 对话阅读流 -->
-    <main class="story-viewport" id="storyViewport">
-      <div class="story-container" id="storyContainer">
-        <div class="loading-state">正在读取剧本与档案…</div>
-      </div>
-    </main>
-
-    <!-- 底部拇指操作区 -->
-    <footer class="composer-wrap">
-      <!-- 快捷工具展开区：轮次快速跳转滑块 & 输入框 -->
-      <div class="sub-panel hidden" id="turnJumpPanel"></div>
-
-      <!-- 快捷工具展开区：状态栏面板（点底部 HP/SAN/MP 快捷键展开） -->
-      <div class="sub-panel hidden" id="statusShortcutPanel"></div>
-
-      <!-- 快捷工具展开区：掷骰 / TRPG 检定 -->
-      <div class="sub-panel hidden" id="dicePanel">
-        <div id="diceTrayBody"></div>
-        <div class="dice-result hidden" id="diceResultBox"></div>
-      </div>
-
-      <!-- 快捷工具展开区：OOC -->
-      <div class="sub-panel hidden" id="oocPanel">
-        <input
-          class="ooc-input"
-          id="oocInput"
-          type="text"
-          placeholder="后台 OOC 指令（如：切换纯叙事流 / 改设定 / 请求察觉检定）"
-          aria-label="后台 OOC 指令"
-        />
-      </div>
-
-      <!-- 快捷操作栏（已移除冲突思考按钮，整合进顶部模型选择） -->
-      <div class="quick-bar" id="unifiedQuickBar">
-        <button class="mini-chip rp-only hidden" id="statusShortcutBtn" type="button" title="点击展开完整数值与休整面板">❤️ --</button>
-        <button class="mini-chip rp-only" id="turnJumpBtn" type="button" data-i18n="jumpTurnBtn" title="滑块或输入轮次快速跳转定位">📍 跳轮</button>
-        <button class="mini-chip active" id="execModeBtn" type="button" title="切换 单次直出(省流1次调用) / 工具联网模式">⚡ 单次直出</button>
-        <button class="mini-chip rp-only active" id="lengthModeBtn" type="button" title="切换剧情篇幅：长卷 / 细腻 / 适中">📚 长卷</button>
-        <button class="mini-chip rp-only" id="toggleDiceBtn" type="button" data-i18n="diceBtn">🎲 掷骰</button>
-        <button class="mini-chip rp-only" id="toggleOocBtn" type="button" data-i18n="oocBtn">⚙️ OOC</button>
-        <button class="mini-chip rp-only" id="quickPresetBtn" type="button" data-i18n="presetBtn">🎛️ 预设</button>
-        <button class="mini-chip rp-only" id="quickCharsBtn" type="button" data-i18n="charsBtn">🎭 角色</button>
-        <button class="mini-chip rp-only" id="quickWorldBtn" type="button" data-i18n="worldBtn">📖 世界书</button>
-        <button class="mini-chip rp-only" id="archiveBtn" type="button" data-i18n="archiveBtn">📦 归档</button>
-        <button class="mini-chip rp-only hidden" id="loadSampleBtn" type="button">✨ 填入示例</button>
-        <button class="mini-chip rp-only" id="refreshBtn" type="button" data-i18n="refreshBtn">↻ 同步</button>
-        <button class="mini-chip chat-only hidden" id="tplCharBtn" type="button">👤 建人物卡</button>
-        <button class="mini-chip chat-only hidden" id="tplWorldBtn" type="button">🌍 建世界书</button>
-        <button class="mini-chip chat-only hidden" id="tplResetBtn" type="button">🎬 换题材</button>
-        <button class="mini-chip chat-only hidden" id="clearChatBtn" type="button">🧹 清空对话</button>
-      </div>
-
-      <!-- 主输入框 -->
-      <div class="input-row">
-        <textarea
-          id="icInput"
-          rows="1"
-          data-i18n-placeholder="inputPlaceholderRp"
-          placeholder="写下你的行动与台词…"
-          aria-label="输入内容"
-        ></textarea>
-        <button class="send-btn" id="sendBtn" type="button" data-i18n="sendBtn">发送</button>
-      </div>
-    </footer>
   </div>
 
-  <!-- 底部抽屉：会话 / 人物 / 世界书 / 预设 / 历史 / 精选 / 控制台 -->
+  <!-- 显示设置（明暗 / 皮肤 / 语言 / 视图） -->
+  <div class="popover-scrim hidden" id="settingsScrim"></div>
+  <section class="settings-pop hidden" id="settingsMenu" role="dialog" aria-modal="false" data-i18n-aria="displaySettings" aria-label="显示设置">
+    <div class="pop-head">
+      <strong data-i18n="displaySettings">显示设置</strong>
+      <button class="tb-btn" id="closeSettingsBtn" type="button" data-i18n-aria="close" aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="set-row">
+      <span class="set-label" data-i18n="setTheme">明暗</span>
+      <div class="seg" role="group" data-i18n-aria="setTheme" aria-label="明暗">
+        <button type="button" data-set-theme="dark"><svg class="icon"><use href="#i-moon"/></svg><span data-i18n="themeDark">夜间</span></button>
+        <button type="button" data-set-theme="light"><svg class="icon"><use href="#i-sun"/></svg><span data-i18n="themeLight">日间</span></button>
+      </div>
+    </div>
+    <div class="set-row">
+      <span class="set-label" data-i18n="setSkin">风格</span>
+      <div class="seg" role="group" data-i18n-aria="setSkin" aria-label="风格">
+        <button type="button" data-set-skin="study"><span data-i18n="skinStudy">书房</span></button>
+        <button type="button" data-set-skin="vn"><span data-i18n="skinVn">视觉</span></button>
+        <button type="button" data-set-skin="dossier"><span data-i18n="skinDossier">卷宗</span></button>
+      </div>
+    </div>
+    <div class="set-row">
+      <span class="set-label" data-i18n="setLang">语言</span>
+      <div class="seg" role="group" data-i18n-aria="setLang" aria-label="语言">
+        <button type="button" data-set-lang="zh-CN">中文</button>
+        <button type="button" data-set-lang="en">EN</button>
+        <button type="button" data-set-lang="ja">日本語</button>
+      </div>
+    </div>
+    <div class="set-row rp-only" id="viewModeRow">
+      <span class="set-label" data-i18n="setView">剧情显示</span>
+      <div class="seg" role="group" data-i18n-aria="setView" aria-label="剧情显示">
+        <button type="button" data-set-view="chat"><span data-i18n="viewChat">完整对话</span></button>
+        <button type="button" data-set-view="latest"><span data-i18n="viewLatest">仅本轮</span></button>
+      </div>
+    </div>
+    <div class="pop-section" data-i18n="setReading">阅读</div>
+    <div class="set-row">
+      <label class="set-label set-label-row" for="fontScaleRange"><span data-i18n="setFontSize">正文字号</span><output id="fontScaleValue">100%</output></label>
+      <div class="range-row">
+        <span class="range-a small" aria-hidden="true">A</span>
+        <input type="range" id="fontScaleRange" min="85" max="140" step="5" value="100" />
+        <span class="range-a big" aria-hidden="true">A</span>
+      </div>
+    </div>
+    <div class="set-row">
+      <span class="set-label" data-i18n="setLineHeight">行距</span>
+      <div class="seg" role="group" data-i18n-aria="setLineHeight" aria-label="行距">
+        <button type="button" data-set-lh="tight"><span data-i18n="lhTight">紧凑</span></button>
+        <button type="button" data-set-lh="normal"><span data-i18n="lhNormal">标准</span></button>
+        <button type="button" data-set-lh="loose"><span data-i18n="lhLoose">宽松</span></button>
+      </div>
+    </div>
+    <div class="set-row">
+      <span class="set-label" data-i18n="setFont">正文字体</span>
+      <div class="seg" role="group" data-i18n-aria="setFont" aria-label="正文字体">
+        <button type="button" data-set-font="auto"><span data-i18n="fontAuto">跟随风格</span></button>
+        <button type="button" data-set-font="serif"><span data-i18n="fontSerif">宋体</span></button>
+        <button type="button" data-set-font="sans"><span data-i18n="fontSans">黑体</span></button>
+      </div>
+    </div>
+    <div class="set-row wide-only">
+      <span class="set-label" data-i18n="setMeasure">阅读宽度</span>
+      <div class="seg" role="group" data-i18n-aria="setMeasure" aria-label="阅读宽度">
+        <button type="button" data-set-measure="narrow"><span data-i18n="measureNarrow">窄</span></button>
+        <button type="button" data-set-measure="normal"><span data-i18n="measureNormal">标准</span></button>
+        <button type="button" data-set-measure="wide"><span data-i18n="measureWide">宽</span></button>
+      </div>
+    </div>
+    <div class="pop-section" data-i18n="setBackground">背景</div>
+    <div class="set-row">
+      <div class="bg-swatches" role="group" data-i18n-aria="setBackground" aria-label="背景">
+        <button type="button" class="bg-swatch" data-set-bg="default"><span class="sw sw-default"></span><span data-i18n="bgDefault">默认</span></button>
+        <button type="button" class="bg-swatch" data-set-bg="paper"><span class="sw sw-paper"></span><span data-i18n="bgPaper">纸张</span></button>
+        <button type="button" class="bg-swatch" data-set-bg="stars"><span class="sw sw-stars"></span><span data-i18n="bgStars">星夜</span></button>
+        <button type="button" class="bg-swatch" data-set-bg="oled"><span class="sw sw-oled"></span><span data-i18n="bgOled">纯黑</span></button>
+        <label class="bg-swatch" for="bgFileInput"><span class="sw sw-image" id="bgImageSwatch"><svg class="icon"><use href="#i-plus"/></svg></span><span data-i18n="bgImage">图片</span></label>
+        <input type="file" id="bgFileInput" accept="image/*" class="sr-only" />
+      </div>
+    </div>
+    <div class="set-row hidden" id="bgImageRow">
+      <label class="set-label set-label-row" for="bgDimRange"><span data-i18n="bgDim">遮罩浓度（越高文字越清楚）</span><output id="bgDimValue">55%</output></label>
+      <input type="range" id="bgDimRange" min="0" max="90" step="5" value="55" />
+      <div class="set-note"><span data-i18n="bgLocalNote">图片只保存在这台设备的浏览器里，不会上传。</span> <button type="button" class="link-btn" id="bgRemoveBtn" data-i18n="bgRemove">移除图片</button></div>
+    </div>
+    <button class="pop-item" id="resetReadingBtn" type="button"><svg class="icon"><use href="#i-refresh"/></svg><span data-i18n="resetReading">恢复默认阅读设置</span></button>
+    <button class="pop-item" id="homeBtn" type="button"><svg class="icon"><use href="#i-home"/></svg><span data-i18n="homeOpen">回到首页</span><svg class="icon chev"><use href="#i-chev-right"/></svg></button>
+  </section>
+
+  <!-- 管理面板：手机为底部抽屉，宽屏为右侧面板 -->
   <div class="sheet-backdrop hidden" id="sheetBackdrop">
-    <section class="bottom-sheet" role="dialog" aria-modal="true" aria-label="酒馆管理面板">
+    <section class="bottom-sheet" role="dialog" aria-modal="true" data-i18n-aria="sheetLabel" aria-label="酒馆管理面板">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <div class="sheet-tabs" role="tablist">
-          <button class="tab-btn active" type="button" data-tab="sessions" data-i18n="tabSessions">会话</button>
-          <button class="tab-btn" type="button" data-tab="chars" data-i18n="tabChars">人物</button>
-          <button class="tab-btn" type="button" data-tab="world" data-i18n="tabWorld">世界书</button>
-          <button class="tab-btn" type="button" data-tab="presets" data-i18n="tabPresets">预设</button>
-          <button class="tab-btn" type="button" data-tab="archives" data-i18n="tabArchives">历史</button>
-          <button class="tab-btn" type="button" data-tab="bookmarks" data-i18n="tabBookmarks">精选</button>
-          <button class="tab-btn" type="button" data-tab="system" data-i18n="tabSystem">控制台</button>
+          <button class="tab-btn active" type="button" role="tab" data-tab="sessions" data-i18n="tabSessions">会话</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="state" data-i18n="tabState">状态</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="chars" data-i18n="tabChars">人物</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="world" data-i18n="tabWorld">世界书</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="presets" data-i18n="tabPresets">预设</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="archives" data-i18n="tabArchives">历史</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="bookmarks" data-i18n="tabBookmarks">精选</button>
+          <button class="tab-btn" type="button" role="tab" data-tab="system" data-i18n="tabSystem">控制台</button>
         </div>
-        <button class="close-btn" id="closeSheetBtn" type="button" aria-label="关闭">✕</button>
+        <button class="close-btn" id="closeSheetBtn" type="button" data-i18n-aria="close" aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
       </div>
-      <div class="sheet-body" id="sheetBody"></div>
+      <div class="sheet-body" id="sheetBody" role="tabpanel"></div>
     </section>
   </div>
 
-  <!-- 极简 4 入口开箱首页弹窗 -->
+  <!-- 首页 -->
   <div class="modal-backdrop hidden" id="homeOverlayBackdrop">
-    <section class="modal-card home-modal-card" role="dialog" aria-modal="true" aria-label="引力酒馆首页">
-      <div class="info-head">
-        <h3 data-i18n="homeTitle">🌌 引力酒馆 · GravityTavern</h3>
-        <button class="btn-xs" id="closeHomeOverlayBtn" type="button" data-i18n="homeBack">回到当前</button>
+    <section class="modal-card home-modal-card" role="dialog" aria-modal="true" aria-labelledby="homeTitle">
+      <div class="home-hero">
+        <img src="/icon.svg" alt="" width="56" height="56" />
+        <div>
+          <h3 id="homeTitle" data-i18n="homeTitle">引力酒馆</h3>
+          <p class="info-sub" data-i18n="homeSub">官方 agy 直连 · 不经反代 · 手机扫码即玩</p>
+        </div>
+        <button class="tb-btn home-close" id="closeHomeOverlayBtn" type="button" data-i18n-aria="homeBack" aria-label="回到当前"><svg class="icon"><use href="#i-x"/></svg></button>
       </div>
-      <p class="info-sub" style="margin-bottom:10px;" data-i18n="homeSub">Antigravity 专属零依赖本地与手机端叙事跑团终端 · 纯 Markdown 创作主权</p>
       <div class="home-entry-grid" id="homeEntryGrid"></div>
     </section>
   </div>
 
-  <!-- 电脑桌面端：手机接入窗口授权弹窗 -->
-  <div class="modal-backdrop hidden" id="lanAuthModalBackdrop">
-    <section class="modal-card" role="dialog" aria-modal="true" aria-label="授权设备接入">
+  <!-- 电脑端：连接手机（二维码 / 地址 / 设备授权） -->
+  <div class="modal-backdrop hidden" id="connectModalBackdrop">
+    <section class="modal-card connect-card-modal" role="dialog" aria-modal="true" aria-labelledby="connectTitle">
       <div class="info-head">
-        <h3 data-i18n="authModalTitle">🔐 窗口授权 · 新设备请求连入酒馆</h3>
+        <h3 id="connectTitle"><svg class="icon"><use href="#i-phone"/></svg><span data-i18n="connectTitle">连接手机或平板</span></h3>
+        <button class="tb-btn" id="closeConnectModalBtn" type="button" data-i18n-aria="close" aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+      <div id="connectModalBody"></div>
+    </section>
+  </div>
+
+  <!-- 电脑端：新设备授权弹窗 -->
+  <div class="modal-backdrop hidden" id="lanAuthModalBackdrop">
+    <section class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="info-head">
+        <h3 id="authModalTitle"><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="authModalTitle">有设备请求连入酒馆</span></h3>
         <button class="btn-xs" id="closeLanAuthModalBtn" type="button" data-i18n="authLater">稍后处理</button>
       </div>
       <div id="lanAuthModalBody"></div>
     </section>
   </div>
 
-  <!-- 精选收藏弹窗（选择分类与备注） -->
+  <!-- 精选收藏 -->
   <div class="modal-backdrop hidden" id="bmModalBackdrop">
-    <section class="modal-card" role="dialog" aria-modal="true" aria-label="收藏到精选">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="bmModalTitle">
       <div class="info-head">
-        <h3 id="bmModalTitle">⭐ 收藏到精选</h3>
-        <button class="btn-xs" id="closeBmModalBtn" type="button">关闭</button>
+        <h3 id="bmModalTitle">收藏到精选</h3>
+        <button class="tb-btn" id="closeBmModalBtn" type="button" data-i18n-aria="close" aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
       </div>
       <div class="info-sub" id="bmModalMeta"></div>
       <div class="form-field">
-        <label>选择分类（点击切换）</label>
+        <label data-i18n="bmPickCat">选择分类</label>
         <div class="check-grid" id="bmCatChips"></div>
       </div>
       <div class="form-field">
-        <label>或输入新分类名（可选）</label>
+        <label for="bmNewCatInput" data-i18n="bmNewCat">或输入新分类名（可选）</label>
         <input id="bmNewCatInput" type="text" placeholder="例如：高甜时刻 / 推理神反转" maxlength="20" />
       </div>
       <div class="form-field">
-        <label>备注 / 标题（可选）</label>
-        <input id="bmNoteInput" type="text" placeholder="记一句这句话为何精彩…" maxlength="120" />
+        <label for="bmNoteInput" data-i18n="bmNote">备注（可选）</label>
+        <input id="bmNoteInput" type="text" placeholder="记一句这段为何精彩…" maxlength="120" />
       </div>
       <div class="toolbar-row" style="margin-bottom:0;">
-        <button class="btn-sm danger hidden" id="deleteBmModalBtn" type="button">🗑️ 移出精选</button>
-        <button class="btn-sm primary" id="saveBmModalBtn" type="button">⭐ 保存精选</button>
+        <button class="btn-sm danger hidden" id="deleteBmModalBtn" type="button" data-i18n="bmDelete">移出精选</button>
+        <button class="btn-sm primary" id="saveBmModalBtn" type="button" data-i18n="bmSave">保存精选</button>
       </div>
     </section>
   </div>
 
-  <!-- 轻提示 -->
-  <div class="toast hidden" id="toast"></div>
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script>
     window.__gtBootDone = false;
@@ -201,7 +387,7 @@
         var box = document.getElementById("storyContainer");
         if (!box) return;
         var safe = String(msg || "脚本或状态加载超时").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        box.innerHTML = '<div class="error-banner"><div>⚠️ 页面初始化受阻：' + safe + '</div><div class="error-actions"><button class="btn-xs accent" type="button" onclick="location.replace(\'/?t=\'+Date.now())">↻ 清理缓存重连</button></div></div>';
+        box.innerHTML = '<div class="error-banner"><div><strong>页面没能完成加载</strong></div><div>' + safe + '</div><div class="error-actions"><button class="btn-xs accent" type="button" onclick="location.replace(\'/?t=\'+Date.now())">清理缓存重新连接</button></div></div>';
       }
       window.addEventListener("error", function (ev) {
         if (!window.__gtBootDone) showBootFallback((ev && ev.message) || "脚本运行异常");
@@ -210,10 +396,10 @@
         if (!window.__gtBootDone && ev && ev.reason) showBootFallback(ev.reason.message || String(ev.reason));
       });
       setTimeout(function () {
-        if (!window.__gtBootDone) showBootFallback("15 秒内未完成模块初始化（可能是旧缓存或局域网连接中断）");
+        if (!window.__gtBootDone) showBootFallback("15 秒内没有连上电脑（可能是旧缓存，或热点/局域网已断开）");
       }, 15000);
     })();
   </script>
-  <script src="/app.js?v=4.2" type="module"></script>
+  <script src="/app.js?v=4.3" type="module"></script>
 </body>
 </html>
