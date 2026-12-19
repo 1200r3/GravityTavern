@@ -1,4 +1,8 @@
-import { _oc, _nn } from "/i18n.js?v=4.2";
+import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.3";
+
+function svgIcon(id) {
+  return `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`;
+}
 
 /**
  * Management Drawer UI: Sessions (RP Campaigns + Direct Chats), Characters, Worldbooks, State, System.
@@ -19,6 +23,7 @@ function formatInlineMarkdown(raw) {
   s = s.replace(/\[\[([^\]]+)\]\]/g, '<span class="wiki-pill">$1</span>');
   s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>");
   s = s.replace(/(“[^”]+”)/g, '<span class="dialogue-quote">$1</span>');
   return s;
 }
@@ -30,13 +35,36 @@ export function renderMarkdown(md) {
   let inCode = false;
   let codeLines = [];
   let inList = false;
+  let listTag = "ul";
   let quoteLines = [];
+  let tableLines = [];
 
   const flushList = () => {
     if (inList) {
-      html.push("</ul>");
+      html.push(`</${listTag}>`);
       inList = false;
     }
+  };
+  const splitRow = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const flushTable = () => {
+    if (tableLines.length === 0) return;
+    const rows = tableLines;
+    tableLines = [];
+    const isSep = (r) => /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(r.trim());
+    if (rows.length === 1 && !isSep(rows[0])) {
+      html.push(`<p>${formatInlineMarkdown(rows[0].trim())}</p>`);
+      return;
+    }
+    let head = null;
+    let body = rows;
+    if (rows.length >= 2 && isSep(rows[1])) {
+      head = splitRow(rows[0]);
+      body = rows.slice(2);
+    }
+    body = body.filter((r) => !isSep(r));
+    const th = head ? `<thead><tr>${head.map((c) => `<th>${formatInlineMarkdown(c)}</th>`).join("")}</tr></thead>` : "";
+    const tb = `<tbody>${body.map((r) => `<tr>${splitRow(r).map((c) => `<td>${formatInlineMarkdown(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+    html.push(`<div class="md-table-wrap"><table class="md-table">${th}${tb}</table></div>`);
   };
   const flushQuote = () => {
     if (quoteLines.length > 0) {
@@ -46,6 +74,14 @@ export function renderMarkdown(md) {
   };
 
   for (const line of lines) {
+    const tline = line.trim();
+    if (!inCode && tline.charAt(0) === "|" && tline.indexOf("|", 1) > 0) {
+      flushList();
+      flushQuote();
+      tableLines.push(tline);
+      continue;
+    }
+    flushTable();
     if (line.trim().startsWith("```")) {
       flushList();
       flushQuote();
@@ -90,12 +126,16 @@ export function renderMarkdown(md) {
     }
 
     const liMatch = /^[-*]\s+(.*)$/.exec(trimmed);
-    if (liMatch) {
+    const olMatch = liMatch ? null : /^\d{1,3}[.)、]\s+(.*)$/.exec(trimmed);
+    if (liMatch || olMatch) {
+      const wantTag = liMatch ? "ul" : "ol";
+      if (inList && listTag !== wantTag) flushList();
       if (!inList) {
-        html.push("<ul>");
+        listTag = wantTag;
+        html.push(`<${listTag}>`);
         inList = true;
       }
-      html.push(`<li>${formatInlineMarkdown(liMatch[1])}</li>`);
+      html.push(`<li>${formatInlineMarkdown((liMatch || olMatch)[1])}</li>`);
       continue;
     }
 
@@ -103,13 +143,14 @@ export function renderMarkdown(md) {
     html.push(`<p>${formatInlineMarkdown(trimmed)}</p>`);
   }
 
+  flushTable();
   flushList();
   flushQuote();
   if (inCode) html.push(`<pre>${escapeHtml(codeLines.join("\n"))}</pre>`);
   return html.join("");
 }
 
-export function createDrawerController({ sheetBody, appState, apiPost, onStateUpdate, showToast, switchToBuilder, onArchive, openBookmarkModal }) {
+export function createDrawerController({ sheetBody, appState, apiPost, onStateUpdate, showToast, switchToBuilder, onArchive, openBookmarkModal, openConnectPanel, setModelSource, getModelSource }) {
   const uiState = {
     creatingSessionType: null, // null | "rp" | "chat"
     preselectedWorldId: null,
@@ -119,6 +160,9 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     editingWorld: null, // null | { isNew, id, ... }
     expandedIds: new Set(),
     usageRows: null,
+    usage: { status: "idle", rows: null, source: null, checkedAt: null, usageStatus: null, authStatus: null, error: null, httpStatus: 0, startedAt: 0, ctrl: null },
+    doctor: { status: "idle", report: null, error: null, httpStatus: 0, startedAt: 0 },
+    loadingTimer: null,
     qrData: null,
     doctorData: null,
     updateInfo: null,
@@ -1209,196 +1253,300 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     });
   }
 
+  function rerenderSystem() {
+    if (appState.activeTab === "system" && appState.data) renderSystemTab(appState.data);
+  }
+
+  function ensureLoadingTicker() {
+    const busy = uiState.usage.status === "loading" || uiState.doctor.status === "loading";
+    if (busy && !uiState.loadingTimer) {
+      uiState.loadingTimer = setInterval(() => {
+        const now = Date.now();
+        const u = document.getElementById("usageElapsed");
+        if (u && uiState.usage.startedAt) u.textContent = `${Math.floor((now - uiState.usage.startedAt) / 1000)}s`;
+        const d = document.getElementById("doctorElapsed");
+        if (d && uiState.doctor.startedAt) d.textContent = `${Math.floor((now - uiState.doctor.startedAt) / 1000)}s`;
+      }, 1000);
+    } else if (!busy && uiState.loadingTimer) {
+      clearInterval(uiState.loadingTimer);
+      uiState.loadingTimer = null;
+    }
+  }
+
+  function startUsageQuery() {
+    const u = uiState.usage;
+    if (u.status === "loading") return;
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    u.status = "loading";
+    u.startedAt = Date.now();
+    u.ctrl = ctrl || {};
+    u.error = null;
+    const token = u.ctrl;
+    rerenderSystem();
+    ensureLoadingTicker();
+    fetch("/api/usage", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+      .then((res) => res.json().then((json) => ({ res, json }), () => ({ res, json: { ok: false } })))
+      .then(({ res, json }) => {
+        if (u.ctrl !== token) return;
+        u.httpStatus = res.status;
+        u.authStatus = json.authStatus || null;
+        if (res.ok && json.ok) {
+          u.status = "ok";
+          u.rows = Array.isArray(json.rows) ? json.rows : [];
+          u.source = json.source || null;
+          u.checkedAt = json.checkedAt || null;
+          u.usageStatus = json.usageStatus || null;
+          uiState.usageRows = u.rows;
+        } else {
+          u.status = "error";
+          u.usageStatus = json.usageStatus || (res.status === 504 ? "timeout" : null);
+          u.error = json.error || `HTTP ${res.status}`;
+        }
+      })
+      .catch((err) => {
+        if (u.ctrl !== token) return;
+        u.status = "error";
+        u.httpStatus = 0;
+        u.error = err && err.name === "AbortError" ? null : ((err && err.message) || "network");
+      })
+      .then(() => {
+        if (u.ctrl !== token) return;
+        u.ctrl = null;
+        ensureLoadingTicker();
+        rerenderSystem();
+      });
+  }
+
+  function stopUsageQuery() {
+    const u = uiState.usage;
+    if (u.ctrl && typeof u.ctrl.abort === "function") u.ctrl.abort();
+    u.ctrl = null;
+    u.status = u.rows ? "ok" : "idle";
+    ensureLoadingTicker();
+    rerenderSystem();
+    showToast(t("usageStopped"));
+  }
+
+  function startDoctor() {
+    const d = uiState.doctor;
+    if (d.status === "loading") return;
+    d.status = "loading";
+    d.startedAt = Date.now();
+    d.error = null;
+    rerenderSystem();
+    ensureLoadingTicker();
+    fetch("/api/doctor", { cache: "no-store" })
+      .then((res) => res.json().then((json) => ({ res, json }), () => ({ res, json: { ok: false } })))
+      .then(({ res, json }) => {
+        d.httpStatus = res.status;
+        if (res.ok && json.ok && json.report) {
+          d.status = "ok";
+          d.report = json.report;
+          uiState.doctorData = json.report;
+        } else {
+          d.status = "error";
+          d.error = res.status === 403 ? t("doctorRemote") : (json.error || `HTTP ${res.status}`);
+        }
+      })
+      .catch((err) => {
+        d.status = "error";
+        d.error = (err && err.message) || "network";
+      })
+      .then(() => {
+        ensureLoadingTicker();
+        rerenderSystem();
+      });
+  }
+
+  function sourceTag(src) {
+    if (src === "live") return `<span class="module-tag ok">${escapeHtml(t("modelSrcLive"))}</span>`;
+    if (src === "cache") return `<span class="module-tag warn">${escapeHtml(t("modelSrcCache"))}</span>`;
+    if (src === "fallback") return `<span class="module-tag warn">${escapeHtml(t("modelSrcFallback"))}</span>`;
+    return `<span class="module-tag">${escapeHtml(t("modelSrcUnknown"))}</span>`;
+  }
+
+  function usageRowsHtml(rows, dim) {
+    if (!Array.isArray(rows)) return "";
+    if (rows.length === 0) return `<div class="state-line">${svgIcon("i-info")}${escapeHtml(t("usageEmpty"))}</div>`;
+    return `<div class="usage-table"${dim ? ' style="opacity:.55"' : ""}>${rows.map((r) => {
+      const known = r.pool && r.remaining !== undefined && r.remaining !== null && String(r.remaining).trim() !== "";
+      const metric = r.metric && r.metric !== "quota" ? ` · ${escapeHtml(r.metric)}` : "";
+      const reset = r.resetAt ? `<span class="u-reset">${escapeHtml(tr("usageReset", { t: r.resetAt }))}</span>` : "";
+      return `<div class="usage-row"><span>${escapeHtml(r.pool || t("usageUnknown"))}${metric} ${reset}</span><strong>${escapeHtml(known ? r.remaining : t("usageUnknown"))}</strong></div>`;
+    }).join("")}</div>`;
+  }
+
+  function usageSectionHtml(isLocalAdmin) {
+    const u = uiState.usage;
+    const queryBtn = (label) => `<button class="action-btn" id="checkUsageBtn" type="button">${svgIcon("i-gauge")}${escapeHtml(label)}</button>`;
+    if (u.status === "loading") {
+      const sec = Math.floor((Date.now() - u.startedAt) / 1000);
+      return `
+        <div class="state-line"><span class="spinner"></span><strong>${escapeHtml(t("usageLoading"))}</strong><span id="usageElapsed">${sec}s</span></div>
+        <div class="info-sub" style="margin:4px 0 0;">${escapeHtml(t("usageLoadingSub"))}</div>
+        <div class="card-actions"><button class="btn-xs" id="stopUsageBtn" type="button">${escapeHtml(t("usageStop"))}</button></div>
+        ${usageRowsHtml(u.rows, true)}`;
+    }
+    if (u.status === "ok") {
+      const timeoutCached = u.usageStatus === "timeout" && u.source === "cache";
+      const srcTag = u.source === "cache" ? `<span class="module-tag warn">${escapeHtml(t("usageCache"))}</span>` : `<span class="module-tag ok">${escapeHtml(t("usageLive"))}</span>`;
+      return `
+        ${timeoutCached ? `<div class="notice is-warn" style="margin-top:10px;"><div class="notice-title">${svgIcon("i-clock")}${escapeHtml(tr("usageTimeoutCached", { t: relTime(u.checkedAt) }))}</div><div class="notice-body">${escapeHtml(t("usageTimeoutSub"))}</div></div>` : ""}
+        <div class="state-line">${srcTag}<span>${escapeHtml(tr("usageCheckedAt", { t: relTime(u.checkedAt) }))}</span></div>
+        ${usageRowsHtml(u.rows, false)}
+        ${queryBtn(t("usageRetry"))}`;
+    }
+    if (u.status === "error") {
+      let box;
+      if (u.authStatus === "required") {
+        box = `<div class="notice"><div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t("doctorAuthRequired"))}</div></div>`;
+      } else if (u.usageStatus === "timeout" || u.httpStatus === 504) {
+        box = `<div class="notice is-warn"><div class="notice-title">${svgIcon("i-clock")}${escapeHtml(t("usageTimeout"))}</div><div class="notice-body">${escapeHtml(t("usageTimeoutSub"))}</div></div>`;
+      } else if (u.httpStatus === 503) {
+        box = `<div class="notice is-warn"><div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t("usageNotReady"))}</div>${isLocalAdmin ? `<div class="notice-body">${escapeHtml(t("doctorRun"))} ↓</div>` : ""}</div>`;
+      } else {
+        box = `<div class="notice"><div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t("usageTimeout"))}</div><div class="notice-body">${escapeHtml(u.error || "")}</div></div>`;
+      }
+      return `<div style="margin-top:10px;">${box}</div>${usageRowsHtml(u.rows, true)}${queryBtn(t("usageRetry"))}`;
+    }
+    return `${usageRowsHtml(u.rows, false)}${queryBtn(t("usageQuery"))}`;
+  }
+
+  function checkItem(state, title, sub) {
+    const icon = state === "ok" ? "i-check" : state === "bad" ? "i-x" : "i-info";
+    return `<div class="check-item ${state}"><span class="ci-mark">${svgIcon(icon)}</span><div class="ci-text">${escapeHtml(title)}${sub ? `<span>${sub}</span>` : ""}</div></div>`;
+  }
+
+  function doctorSectionHtml() {
+    const d = uiState.doctor;
+    if (d.status === "loading") {
+      const sec = Math.floor((Date.now() - d.startedAt) / 1000);
+      return `
+        <div class="state-line"><span class="spinner"></span><strong>${escapeHtml(t("doctorLoading"))}</strong><span id="doctorElapsed">${sec}s</span></div>
+        <div class="info-sub" style="margin:4px 0 0;">${escapeHtml(t("doctorLoadingSub"))}</div>`;
+    }
+    const runBtn = `<button class="action-btn" id="runDoctorBtn" type="button">${svgIcon("i-shield")}${escapeHtml(t("doctorRun"))}</button>`;
+    if (d.status === "error") {
+      return `<div class="notice" style="margin-top:10px;"><div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t("doctorFail"))}</div><div class="notice-body">${escapeHtml(d.error || "")}</div></div>${runBtn}`;
+    }
+    if (d.status !== "ok" || !d.report) return runBtn;
+    const r = d.report;
+    const items = [];
+    items.push(checkItem(_oc(r.node, (n) => n.ok) ? "ok" : "bad", t("doctorNode"), escapeHtml([_oc(r.node, (n) => n.version), _oc(r.node, (n) => n.platform)].filter(Boolean).join(" · "))));
+    items.push(checkItem(_oc(r.agy, (a) => a.ok) ? "ok" : "bad", t("doctorAgy"), escapeHtml(_oc(r.agy, (a) => a.error) || "")));
+    const authStatus = r.authStatus;
+    const loginCmd = _oc(r.auth, (a) => a.loginCommand) || "agy login";
+    if (authStatus === "verified") items.push(checkItem("ok", t("doctorAuth"), escapeHtml(t("doctorAuthVerified"))));
+    else if (authStatus === "required") items.push(checkItem("bad", t("doctorAuth"), `${escapeHtml(t("doctorAuthRequired"))} <code>${escapeHtml(loginCmd)}</code>`));
+    else if (authStatus === "unknown") items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("doctorAuthUnknown"))));
+    else items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("modelSrcUnknown"))));
+    items.push(checkItem(_oc(r.models, (m) => m.ok) ? "ok" : "warn", tr("doctorModels", { n: _nn(_oc(r.models, (m) => m.count), () => 0) }), ""));
+    if (r.usageStatus === "ok") items.push(checkItem("ok", t("doctorUsageOk"), ""));
+    else if (r.usageStatus === "timeout") items.push(checkItem("warn", t("doctorUsageTimeout"), escapeHtml(t("usageTimeoutSub"))));
+    else if (r.usageStatus === "unavailable") items.push(checkItem("warn", t("doctorUsageUnavailable"), ""));
+    const lan = _oc(r.network, (n) => n.lanUrls) || [];
+    items.push(checkItem(lan.length ? "ok" : "warn", t("doctorNet"), lan.length ? lan.map((x) => `<code>${escapeHtml(typeof x === "string" ? x : (x.url || ""))}</code>`).join(" ") : escapeHtml(t("doctorNoLan"))));
+    return `<div class="check-list">${items.join("")}</div>
+      <div class="state-line" style="font-size:12px;">${svgIcon("i-clock")}${escapeHtml(tr("usageCheckedAt", { t: relTime(r.checkedAt) }))}</div>
+      ${runBtn}`;
+  }
+
   function renderSystemTab(data) {
     const server = data.server || {};
     const urls = server.urls || [];
     const agy = server.agy || {};
     const isLocalAdmin = Boolean(server.isLocalAdmin);
     const devices = data.devices || { pending: [], authorized: [] };
+    const modelSrc = getModelSource ? getModelSource() : null;
 
-    if (isLocalAdmin && !uiState.qrData) {
-      fetch("/api/qr", { cache: "no-store" })
-        .then((r) => r.json())
-        .then((q) => {
-          if (q.ok) {
-            uiState.qrData = q;
-            if (appState.activeTab === "system") renderSystemTab(appState.data);
-          }
-        })
-        .catch(() => {});
-    }
-
-    const qrBlockHtml = isLocalAdmin
+    const phoneHtml = isLocalAdmin
       ? `
         <div class="info-block">
-          <h3>📱 手机扫码接入（热点 / 局域网）</h3>
-          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
-            ${_oc(uiState.qrData, (_v281) => _v281.svg) ? `<div class="qr-svg-wrap">${uiState.qrData.svg}</div>` : ""}
-            <div style="flex:1;min-width:190px;">
-              ${urls.length ? urls.map((u) => `<div class="url-box">${escapeHtml(u.url)}${u.isHotspot ? "  [推荐热点]" : ""}</div>`).join("") : '<div class="url-box">未检测到局域网/热点 IP</div>'}
-              <div class="info-sub" style="margin:6px 0 0;">手机扫码打开后，下方会实时弹出授权卡片，点击「永久授权此设备」即可长期登录。</div>
-            </div>
-          </div>
-        </div>
-        <div class="info-block">
-          <h3>🔐 局域网设备授权管理台（支持多设备同时在线）</h3>
-          ${(devices.pending || []).map((p) => `
-            <div class="device-req-card">
-              <div><strong>🔔 新设备请求接入：${escapeHtml(p.name)}</strong>（IP: ${escapeHtml(p.ip)}）</div>
-              <div class="card-actions">
-                <button class="btn-xs accent" data-dev-perm="${escapeHtml(p.id)}">⭐ 永久授权此设备</button>
-                <button class="btn-xs" data-dev-once="${escapeHtml(p.id)}">仅本次允许</button>
-                <button class="btn-xs danger" data-dev-deny="${escapeHtml(p.id)}">拒绝</button>
-              </div>
-            </div>
-          `).join("")}
-          ${(devices.authorized || []).length > 0
-            ? devices.authorized.map((d) => `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px;">
-                  <div>
-                    <strong>📱 ${escapeHtml(d.name)}</strong> <span class="module-tag">${d.permanent ? "永久授权" : "本次有效"}</span>
-                    <div class="info-sub" style="margin:2px 0 0;">IP: ${escapeHtml(d.ip)}</div>
-                  </div>
-                  <div style="display:flex;gap:5px;">
-                    <button class="btn-xs" data-dev-rename="${escapeHtml(d.id)}" data-dev-cur="${escapeHtml(d.name)}">改名</button>
-                    <button class="btn-xs danger" data-dev-revoke="${escapeHtml(d.id)}">撤销</button>
-                  </div>
-                </div>
-              `).join("")
-            : '<div class="info-sub" style="margin:4px 0 0;">暂无已授权移动设备（电脑本机 `localhost` 默认免密管理员）。</div>'}
-        </div>
-      `
+          <div class="info-head"><h3>${svgIcon("i-qr")}${escapeHtml(t("phoneSummary"))}</h3>
+            ${(devices.pending || []).length ? `<span class="module-tag warn">${escapeHtml(tr("rcPending", { n: devices.pending.length }))}</span>` : ""}</div>
+          <div class="info-sub">${escapeHtml(tr("phoneSummarySub", { a: (devices.authorized || []).length, p: (devices.pending || []).length }))}</div>
+          <button class="btn-sm primary" id="openConnectFromSys" type="button" style="width:100%;">${svgIcon("i-phone")}${escapeHtml(t("openConnect"))}</button>
+        </div>`
       : `
         <div class="info-block">
-          <h3>📱 本机与局域网连接信息</h3>
-          ${urls.length ? urls.map((u) => `<div class="url-box">${escapeHtml(u.url)}${u.isHotspot ? "  [热点]" : ""}</div>`).join("") : '<div class="url-box">已连接</div>'}
-        </div>
-      `;
-
-    const doc = uiState.doctorData;
-    const doctorHtml = doc
-      ? `
-        <div class="module-meta" style="margin-top:8px;">
-          <span class="module-tag ${_oc(doc.node, (_v282) => _v282.ok) ? "coc7" : ""}">${_oc(doc.node, (_v283) => _v283.ok) ? "✔" : "✖"} Node ${escapeHtml(_oc(doc.node, (_v284) => _v284.version) || "")}</span>
-          <span class="module-tag ${_oc(doc.agy, (_v285) => _v285.ok) ? "coc7" : ""}">${_oc(doc.agy, (_v286) => _v286.ok) ? "✔" : "✖"} agy CLI</span>
-          <span class="module-tag ${_oc(doc.auth, (_v287) => _v287.ok) ? "coc7" : ""}">${_oc(doc.auth, (_v288) => _v288.ok) ? "✔ 账号已登录" : "✖ 需运行 agy login"}</span>
-          <span class="module-tag ${_oc(doc.models, (_v289) => _v289.ok) ? "coc7" : ""}">模型数 ${_nn(_oc(doc.models, (_v290) => _v290.count), () => 0)}</span>
-        </div>
-      `
-      : "";
-
-    const usageHtml = Array.isArray(uiState.usageRows)
-      ? `<div class="usage-table">${uiState.usageRows.map((r) => `<div class="usage-row"><span>${escapeHtml(r.pool)} · ${escapeHtml(r.metric)}</span><strong style="color:var(--accent)">${escapeHtml(r.remaining)}</strong></div>`).join("")}</div>`
-      : "";
+          <div class="info-head"><h3>${svgIcon("i-wifi")}${escapeHtml(t("remoteConn"))}</h3></div>
+          <div class="url-box">${escapeHtml(location.origin)}</div>
+        </div>`;
 
     sheetBody.innerHTML = `
-      ${qrBlockHtml}
       <div class="info-block">
-        <h3>🌌 引力酒馆 · GravityTavern · v${escapeHtml(server.manifestVersion || server.version || "4.0")}</h3>
-        <p style="margin:0 0 6px;">状态：${agy.available ? '<span style="color:var(--success)">已就绪</span>' : `<span style="color:var(--danger)">未就绪 (${escapeHtml(agy.probeError || "")})</span>`} · 可用模型 ${(data.models || []).length} 个</p>
-        ${!agy.available && isLocalAdmin ? `<button class="action-btn" id="drawerAgyAuthBtn" type="button" style="border-color:var(--accent);color:var(--accent);">🔑 在独立窗口启动 agy 授权</button>` : ""}
-        ${isLocalAdmin ? `<button class="action-btn" id="runDoctorBtn" type="button" style="margin-top:0;">🩺 运行环境体检 (doctor.mjs)</button>${doctorHtml}` : ""}
-        <button class="action-btn" id="checkUsageBtn" type="button">📊 查询 Gemini / Claude 剩余额度</button>
-        ${usageHtml}
-        <button class="action-btn" id="refreshModelsBtn" type="button">🔄 刷新 agy 模型列表</button>
-        <button class="action-btn" id="resetConvBtn" type="button">🧹 重置当前跑团上下文（从档案无缝续接）</button>
+        <div class="info-head">
+          <h3>${svgIcon("i-console")}${escapeHtml(t("sysStatus"))}</h3>
+          <span class="module-tag ${agy.available ? "ok" : "bad"}">${escapeHtml(agy.available ? t("statusReady") : t("statusNotReady"))}</span>
+        </div>
+        <div class="info-sub">GravityTavern v${escapeHtml(server.manifestVersion || server.version || "4.x")} · ${escapeHtml(tr("modelsCount", { n: (data.models || []).length }))} ${sourceTag(modelSrc)}</div>
+        ${!agy.available && agy.probeError ? `<div class="info-sub">${escapeHtml(agy.probeError)}</div>` : ""}
+        ${!agy.available && isLocalAdmin ? `<button class="action-btn" id="drawerAgyAuthBtn" type="button">${svgIcon("i-user")}${escapeHtml(t("agyLaunchLogin"))}</button>` : ""}
+        <button class="action-btn" id="refreshModelsBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("modelRefresh"))}</button>
+        <button class="action-btn" id="resetConvBtn" type="button">${svgIcon("i-rewrite")}重置当前跑团上下文（从档案无缝续接）</button>
+      </div>
+      <div class="info-block">
+        <div class="info-head"><h3>${svgIcon("i-gauge")}${escapeHtml(t("usageTitle"))}</h3></div>
+        ${usageSectionHtml(isLocalAdmin)}
       </div>
       ${isLocalAdmin ? `
         <div class="info-block">
-          <h3>⬆️ 保留数据安全更新（自动备份并跳过所有个人存档）</h3>
-          <div class="info-sub">更新时会自动跳过 <code>characters/</code>、<code>world/</code>、<code>sessions/</code>、<code>state/</code> 与本机设备授权数据，并刷新桌面启动图标。</div>
+          <div class="info-head"><h3>${svgIcon("i-shield")}${escapeHtml(t("doctorTitle"))}</h3></div>
+          ${doctorSectionHtml()}
+        </div>` : ""}
+      ${phoneHtml}
+      ${isLocalAdmin ? `
+        <div class="info-block">
+          <div class="info-head"><h3>${svgIcon("i-archive")}保留存档的安全更新</h3></div>
+          <div class="info-sub">更新时自动跳过 <code>characters/</code>、<code>world/</code>、<code>sessions/</code>、<code>state/</code> 与本机设备授权数据。</div>
           <div class="trpg-row" style="margin-top:8px;">
-            <input class="trpg-mini-input wide" id="updateRepoInput" type="text" value="${escapeHtml(_oc(uiState.updateInfo, (_v291) => _v291.githubRepo) || server.updateRepo || "")}" placeholder="GitHub 仓库 (例: username/gravity-tavern)" />
-            <button class="btn-xs" id="checkUpdateBtn" type="button">🔍 检查新版</button>
-            <button class="btn-xs accent" id="applyUpdateBtn" type="button">⬆️ 一键保留存档更新</button>
+            <input class="trpg-mini-input wide" id="updateRepoInput" type="text" value="${escapeHtml(_oc(uiState.updateInfo, (_v291) => _v291.githubRepo) || server.updateRepo || "")}" placeholder="owner/repo" aria-label="GitHub repo" />
+            <button class="btn-xs" id="checkUpdateBtn" type="button">检查新版</button>
+            <button class="btn-xs accent" id="applyUpdateBtn" type="button">保留存档更新</button>
           </div>
-          ${uiState.updateInfo ? `<div class="info-sub" style="margin-top:6px;">当前版本：v${escapeHtml(uiState.updateInfo.localVersion || server.manifestVersion || "4.0.0")} · 远程：${escapeHtml(uiState.updateInfo.remoteVersion || uiState.updateInfo.message || "未配置")} ${uiState.updateInfo.hasUpdate ? "🔥 发现新版本" : ""}</div>` : ""}
+          ${uiState.updateInfo ? `<div class="info-sub" style="margin-top:6px;">当前 v${escapeHtml(uiState.updateInfo.localVersion || server.manifestVersion || "4.0.0")} · 远程 v${escapeHtml(uiState.updateInfo.remoteVersion || "?")}${uiState.updateInfo.message ? ` · ${escapeHtml(uiState.updateInfo.message)}` : ""}</div>` : ""}
         </div>
       ` : ""}
       <div class="info-block">
-        <h3>📖 当前剧情长线摘要 (summary.md)</h3>
+        <div class="info-head"><h3>${svgIcon("i-scroll")}剧情长线摘要</h3></div>
         <div class="story-card" style="padding:12px;">${renderMarkdown(data.summary || "暂无摘要")}</div>
       </div>
+      ${urls.length && !isLocalAdmin ? "" : ""}
     `;
 
-    sheetBody.querySelectorAll("[data-dev-perm]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const json = await apiPost("/api/devices/approve", { id: b.dataset.devPerm, permanent: true });
-        onStateUpdate(json, null, false);
-        showToast(json.message);
-      });
-    });
-    sheetBody.querySelectorAll("[data-dev-once]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const json = await apiPost("/api/devices/approve", { id: b.dataset.devOnce, permanent: false });
-        onStateUpdate(json, null, false);
-        showToast(json.message);
-      });
-    });
-    sheetBody.querySelectorAll("[data-dev-deny]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const json = await apiPost("/api/devices/deny", { id: b.dataset.devDeny });
-        onStateUpdate(json, null, false);
-        showToast(json.message);
-      });
-    });
-    sheetBody.querySelectorAll("[data-dev-rename]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const next = window.prompt("设备备注名称：", b.dataset.devCur || "");
-        if (!next || !next.trim()) return;
-        const json = await apiPost("/api/devices/rename", { id: b.dataset.devRename, name: next.trim() });
-        onStateUpdate(json, null, false);
-        showToast(json.message);
-      });
-    });
-    sheetBody.querySelectorAll("[data-dev-revoke]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const json = await apiPost("/api/devices/revoke", { id: b.dataset.devRevoke });
-        onStateUpdate(json, null, false);
-        showToast(json.message);
-      });
-    });
-
-    _oc(document.getElementById("drawerAgyAuthBtn"), (_v380) => _v380.addEventListener("click", async () => {
+    _oc(document.getElementById("openConnectFromSys"), (b) => b.addEventListener("click", () => {
+      if (openConnectPanel) openConnectPanel();
+    }));
+    _oc(document.getElementById("drawerAgyAuthBtn"), (b) => b.addEventListener("click", async () => {
       try {
         const json = await apiPost("/api/setup/agy-login", {});
         showToast(json.message);
       } catch (err) { showToast(err.message); }
     }));
-    _oc(document.getElementById("runDoctorBtn"), (_v381) => _v381.addEventListener("click", async () => {
+    _oc(document.getElementById("runDoctorBtn"), (b) => b.addEventListener("click", startDoctor));
+    _oc(document.getElementById("checkUsageBtn"), (b) => b.addEventListener("click", startUsageQuery));
+    _oc(document.getElementById("stopUsageBtn"), (b) => b.addEventListener("click", stopUsageQuery));
+    _oc(document.getElementById("refreshModelsBtn"), (b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      b.innerHTML = `<span class="spinner"></span>${escapeHtml(t("modelRefresh"))}`;
       try {
-        const res = await fetch("/api/doctor", { cache: "no-store" });
-        const json = await res.json();
-        if (!res.ok || !json.ok) throw new Error(json.error || "体检失败");
-        uiState.doctorData = json.report;
-        render("system");
+        const json = await apiPost("/api/models/refresh", {});
+        if (setModelSource) setModelSource(json.modelSource || "unknown");
+        onStateUpdate(json, null, false);
+        showToast(json.message || t("modelRefresh"));
       } catch (err) {
         showToast(err.message);
+        rerenderSystem();
       }
     }));
-    _oc(document.getElementById("checkUsageBtn"), (_v382) => _v382.addEventListener("click", async () => {
+    _oc(document.getElementById("resetConvBtn"), (b) => b.addEventListener("click", async () => {
       try {
-        showToast("正在查询额度…");
-        const res = await fetch("/api/usage", { cache: "no-store" });
-        const json = await res.json();
-        if (!res.ok || !json.ok) throw new Error(json.error || "查询失败");
-        uiState.usageRows = json.rows;
-        render("system");
-      } catch (err) {
-        showToast(err.message);
-      }
+        const json = await apiPost("/api/reset-chat", { target: server.activeCampaignId || "rp:default" });
+        onStateUpdate(json, null, false);
+        showToast(json.message);
+      } catch (err) { showToast(err.message); }
     }));
-    _oc(document.getElementById("refreshModelsBtn"), (_v383) => _v383.addEventListener("click", async () => {
-      const json = await apiPost("/api/models/refresh", {});
-      onStateUpdate(json, null, false);
-      showToast(json.message);
-    }));
-    _oc(document.getElementById("resetConvBtn"), (_v384) => _v384.addEventListener("click", async () => {
-      const json = await apiPost("/api/reset-chat", { target: server.activeCampaignId || "rp:default" });
-      onStateUpdate(json, null, false);
-      showToast(json.message);
-    }));
-    _oc(document.getElementById("checkUpdateBtn"), (_v385) => _v385.addEventListener("click", async () => {
+    _oc(document.getElementById("checkUpdateBtn"), (b) => b.addEventListener("click", async () => {
       try {
         const repo = _oc(document.getElementById("updateRepoInput"), (_v386) => _v386.value.trim()) || "";
         const qs = repo ? `?repo=${encodeURIComponent(repo)}` : "";
@@ -1410,10 +1558,10 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         showToast(_oc(json.info, (_v387) => _v387.hasUpdate) ? `发现新版本 v${json.info.remoteVersion}` : (_oc(json.info, (_v388) => _v388.message) || "当前已是最新版本"));
       } catch (err) { showToast(err.message); }
     }));
-    _oc(document.getElementById("applyUpdateBtn"), (_v389) => _v389.addEventListener("click", async () => {
+    _oc(document.getElementById("applyUpdateBtn"), (b) => b.addEventListener("click", async () => {
       const repo = _oc(document.getElementById("updateRepoInput"), (_v390) => _v390.value.trim()) || "";
       if (!repo) return showToast("请先输入 GitHub 仓库 (owner/repo)，或直接用 update.bat --from <zip路径>");
-      if (!window.confirm(`确认从 ${repo} 安全更新程序代码吗？（所有人物卡、世界书、对话存档都会 100% 保留）`)) return;
+      if (!window.confirm(`确认从 ${repo} 安全更新程序代码吗？（人物卡、世界书、对话存档都会保留）`)) return;
       try {
         showToast("正在备份配置并拉取更新…");
         const json = await apiPost("/api/update/apply", { repo });
