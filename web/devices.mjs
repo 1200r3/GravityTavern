@@ -5,6 +5,7 @@
  * - Admin clicks "Allow Once" or "Permanent Allow" (persisted via hashed token in .web_devices.json).
  */
 
+import { renderWaitingHtml } from "./pairing.mjs";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import crypto from "node:crypto";
@@ -274,70 +275,6 @@ export function createDeviceManager(devicesFilePath) {
       })),
     ];
     return { pending, authorized };
-  }
-
-  function renderWaitingHtml(pending) {
-    const esc = (v) => String(v || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    return `<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>请求接入 · 引力酒馆 GravityTavern</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: #141318; color: #ece8df; display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; padding: 20px; }
-    .card { width: 100%; max-width: 440px; background: #1e1d24; border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 24px 20px; text-align: center; box-shadow: 0 18px 40px rgba(0,0,0,0.45); }
-    h2 { margin: 0 0 8px; color: #d8ad74; font-size: 19px; }
-    p { margin: 8px 0; font-size: 14px; color: #a7a095; line-height: 1.65; }
-    .pill { display: inline-block; margin: 10px 0; padding: 5px 12px; border-radius: 999px; background: rgba(216,173,116,0.15); color: #d8ad74; font-size: 13px; }
-    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: #d8ad74; animation: p 1.2s infinite; margin-right: 6px; }
-    @keyframes p { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-    button { margin-top: 12px; background: #d8ad74; color: #191510; border: none; border-radius: 10px; padding: 10px 20px; font-weight: 700; cursor: pointer; font-size: 14px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h2>🔐 等待电脑端授权接入</h2>
-    <div class="pill">${esc(pending.name)} · ${esc(pending.ip)}</div>
-    <h2>申请 #${pending.number} · 配对码 ${pending.pairCode}</h2>
-    <p id="statusMsg" role="status">请核对电脑上的配对码。在电脑终端输入 <strong>o ${pending.number}</strong> 允许本次，或 <strong>y ${pending.number}</strong> 记住此浏览器，按回车确认。也可使用电脑弹窗。</p>
-    <p id="pollCounter" style="font-size:12px;opacity:0.7;">自动检测授权状态中…</p>
-    <button type="button" onclick="location.replace('/')">立即检查 / 刷新</button>
-  </div>
-  <script>
-    const pid = ${JSON.stringify(pending.id)};
-    const sec = ${JSON.stringify(pending.secret)};
-    let ticks = 0;
-    async function poll() {
-      ticks += 1;
-      const counterEl = document.getElementById('pollCounter');
-      if (counterEl) counterEl.textContent = '自动检测授权状态中（第 ' + ticks + ' 次）…';
-      try {
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const t = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-        const res = await fetch('/api/devices/poll?id=' + encodeURIComponent(pid) + '&s=' + encodeURIComponent(sec), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
-        if (t) clearTimeout(t);
-        const j = await res.json();
-        if (j.status === 'approved') {
-          location.replace('/');
-          return;
-        }
-        if (j.status === 'denied') {
-          document.getElementById('statusMsg').textContent = '✕ 电脑端已拒绝本次连接请求。';
-          return;
-        }
-        if (j.status === 'unknown') {
-          document.getElementById('statusMsg').textContent = '申请已失效，请刷新重新配对。';
-          return;
-        }
-      } catch (_err) { counterEl.textContent = '连接中断，正在重试。请确认仍连接电脑热点。'; }
-      setTimeout(poll, 1200);
-    }
-    setTimeout(poll, 700);
-  </script>
-</body>
-</html>`;
   }
 
   return {
