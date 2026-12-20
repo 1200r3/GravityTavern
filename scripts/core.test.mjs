@@ -159,3 +159,52 @@ test("updating application files keeps saves, imported assets and local metadata
   }
   assert.equal(await readFile(join(info.backupDir, "web/.web_devices.json"), "utf8"), "keep:web/.web_devices.json");
 });
+
+// Run the actual inline ES2018 client without a browser, external network or device.
+test("pairing page stops on denial or expiry and supports explicit retry", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const manager = createDeviceManager("");
+  const entry = manager.getOrCreatePendingForRequest(phone());
+  const html = manager.renderWaitingHtml(entry);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  for (const [language, status, expected] of [
+    ["en-US", "denied", "Connection declined"],
+    ["ja-JP", "unknown", "申請の期限が切れました"],
+    ["zh-CN", "denied", "电脑已拒绝连接"],
+  ]) {
+    const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [id, {
+      textContent: "", hidden: false, addEventListener(event, fn) { this[event] = fn; },
+    }]));
+    const timers = new Set();
+    const redirects = [];
+    let response = "offline";
+    runInNewContext(script, {
+      document: { documentElement: {}, getElementById: id => elements.get(id) },
+      navigator: { language },
+      setTimeout(fn) { timers.add(fn); return fn; },
+      clearTimeout(fn) { timers.delete(fn); },
+      location: { replace: url => redirects.push(url) },
+      fetch: async () => {
+        if (response === "offline") throw Error("offline");
+        return { ok: true, json: async () => ({status: response}) };
+      },
+    });
+    const poll = () => [...timers][0]();
+    const message = elements.get("statusMsg");
+    const hint = message.textContent;
+    await poll();
+    assert.notEqual(message.textContent, hint);
+    assert.equal(timers.size, 1);
+    response = "pending";
+    await poll();
+    assert.equal(message.textContent, hint);
+    response = status;
+    await poll();
+    assert.equal(elements.get("heading").textContent, expected);
+    for (const key of ["pair", "terminal", "pollCounter"]) assert(elements.get(key).hidden);
+    assert.equal(timers.size, 0);
+    assert.equal(redirects.length, 0);
+    elements.get("action").click();
+    assert.deepEqual(redirects, ["/"]);
+  }
+});
