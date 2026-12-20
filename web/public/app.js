@@ -1,6 +1,12 @@
-import { cliHelp, escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.7";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.7";
-import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.7";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText } from "/drawer.js?v=4.8";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.8";
+import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.8";
+
+// Numbers from character files may be missing or malformed; fall back instead of showing NaN.
+function finiteOr(value, fallback) {
+  const n = Number(value);
+  return isFinite(n) ? n : fallback;
+}
 
 function svgIcon(id, extraClass) {
   return `<svg class="icon${extraClass ? ` ${extraClass}` : ""}" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -1882,9 +1888,9 @@ function renderStory(data) {
         renderHeader(json);
         renderStory(json);
         scrollToBottom();
-        showToast(json.message || t("forkDone"));
+        showToast(tr("forkDoneNamed", { n: targetTurn, title: nextTitle.trim() || defaultTitle }));
       } catch (err) {
-        showToast(err.message);
+        showToast(forkErrorText(err));
       }
     });
   });
@@ -2289,8 +2295,8 @@ function renderDiceTray(data) {
     const skills = Object.entries(pcSkillsObj);
     const defaultSkills = data.cocDefaultSkills || {};
     const allKnownSkillNames = Array.from(new Set([...Object.keys(pcSkillsObj), ...Object.keys(defaultSkills)]));
-    const luckVal = Number(_nn(fm.luck, () => 50));
-    const sanVal = Number(_nn(fm.san, () => 55));
+    const luckVal = finiteOr(_nn(fm.luck, () => 50), 50);
+    const sanVal = finiteOr(_nn(fm.san, () => 55), 55);
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
         <span class="trpg-label">${escapeHtml(t("dtCoc"))}</span>
@@ -2410,7 +2416,7 @@ function renderDiceTray(data) {
     const skills = Object.entries(fm.skills && typeof fm.skills === "object" ? fm.skills : {
       "察觉": 3, "隐匿": 5, "巧手": 5, "游说": 3, "运动": 2,
     });
-    const initMod = Number(_nn(_nn(fm.initiative_mod, () => fm.initiative), () => 2));
+    const initMod = finiteOr(_nn(_nn(fm.initiative_mod, () => fm.initiative), () => 2), 2);
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
         <span class="trpg-label">${escapeHtml(t("dtDnd"))}</span>

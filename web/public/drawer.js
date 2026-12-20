@@ -1,5 +1,5 @@
-import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.7";
-import { uiConfirm, uiPrompt } from "/ux.js?v=4.7";
+import { _oc, _nn, t, tr, relTime, getLang } from "/i18n.js?v=4.8";
+import { uiConfirm, uiPrompt } from "/ux.js?v=4.8";
 
 /* CLI 排查卡片：首页与控制台共用。错误码只放进“复制给 Agent”的文字里，标题只写人能看懂的话；
    每条命令旁边有一键复制；actions 是调用方追加的按钮（如重新检测），放在卡片内部 */
@@ -32,6 +32,18 @@ function svgIcon(id) {
 /**
  * Management Drawer UI: Sessions (RP Campaigns + Direct Chats), Characters, Worldbooks, State, System.
  */
+
+// The fork API answers in Chinese. Chinese users see the server text as is;
+// English and Japanese users get the same meaning in their language.
+export function forkErrorText(err) {
+  const raw = (err && err.message) || "";
+  if (!err || err.network || (raw && getLang() === "zh-CN")) return raw || t("forkErrSnapshot");
+  if (err.status === 409) return t("forkErrBusy");
+  if (err.status === 500) return t(raw.indexOf("恢复未完成") >= 0 ? "forkErrUnsafe" : "forkErrWrite");
+  if (err.status === 404 && raw.indexOf("原存档") >= 0) return t("forkErrSource");
+  if (err.status === 400 || err.status === 404) return t("forkErrSnapshot");
+  return raw || t("forkErrSnapshot");
+}
 
 export function escapeHtml(str) {
   return String(_nn(str, () => ""))
@@ -264,9 +276,9 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             <label>${escapeHtml(t("dCastLabel"))}</label>
             <div class="check-grid" id="newRpCharChecks">
               ${allChars.map((c) => {
-                const sysTag = _oc(c.frontmatter, (_v264) => _v264.system) ? `·${c.frontmatter.system}` : "";
+                const sysTag = _oc(c.frontmatter, (_v264) => _v264.system) ? `·${escapeHtml(c.frontmatter.system)}` : "";
                 const checked = selectedMod ? (c.roleType === "pc" && _oc(c.frontmatter, (_v265) => _v265.system) === selectedMod.system) : true;
-                return `<label class="check-pill"><input type="checkbox" value="${escapeHtml(c.key)}" ${checked ? "checked" : ""} />${escapeHtml(_oc(c.frontmatter, (_v263) => _v263.name) || c.id)} (${c.roleType.toUpperCase()}${sysTag})</label>`;
+                return `<label class="check-pill"><input type="checkbox" value="${escapeHtml(c.key)}" ${checked ? "checked" : ""} />${escapeHtml(_oc(c.frontmatter, (_v263) => _v263.name) || c.id)} (${escapeHtml(String(c.roleType || "").toUpperCase())}${sysTag})</label>`;
               }).join("")}
             </div>
           </div>
@@ -497,8 +509,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         try {
           const json = await apiPost("/api/sessions/fork", { sourceCampaignId: id, targetTurn, title: forkTitle.trim() });
           onStateUpdate(json, _oc(json.session, (_v315) => _v315.id) || null, true);
-          showToast(json.message);
-        } catch (err) { showToast(err.message); }
+          showToast(tr("forkDoneNamed", { n: targetTurn, title: forkTitle.trim() || _oc(json.session, (s) => s.title) || baseTitle }));
+        } catch (err) { showToast(forkErrorText(err)); }
       });
     });
 
@@ -543,13 +555,13 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             ? (isDnd
                 ? `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
                     <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.race)} ${escapeHtml(preview.character.class_name || preview.character.className || "")} Lv.1）<br/>
-                    HP ${preview.character.hp}/${preview.character.max_hp} · AC ${preview.character.ac} · ${escapeHtml(t("dInit"))} ${(_nn(preview.character.initiative_mod, () => 0)) >= 0 ? "+" : ""}${_nn(preview.character.initiative_mod, () => 0)}<br/>
-                    ${escapeHtml(t("dStr"))} ${_nn(_oc(preview.character.stats, (_v268) => _v268.STR), () => 10)} ${escapeHtml(t("dDex"))} ${_nn(_oc(preview.character.stats, (_v269) => _v269.DEX), () => 10)} ${escapeHtml(t("dCon"))} ${_nn(_oc(preview.character.stats, (_v270) => _v270.CON), () => 10)} ${escapeHtml(t("dInt"))} ${_nn(_oc(preview.character.stats, (_v271) => _v271.INT), () => 10)} ${escapeHtml(t("dWis"))} ${_nn(_oc(preview.character.stats, (_v272) => _v272.WIS), () => 10)} ${escapeHtml(t("dCha"))} ${_nn(_oc(preview.character.stats, (_v273) => _v273.CHA), () => 10)}
+                    HP ${escapeHtml(preview.character.hp)}/${escapeHtml(preview.character.max_hp)} · AC ${escapeHtml(preview.character.ac)} · ${escapeHtml(t("dInit"))} ${escapeHtml((_nn(preview.character.initiative_mod, () => 0)) >= 0 ? "+" : "")}${escapeHtml(_nn(preview.character.initiative_mod, () => 0))}<br/>
+                    ${escapeHtml(t("dStr"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v268) => _v268.STR), () => 10))} ${escapeHtml(t("dDex"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v269) => _v269.DEX), () => 10))} ${escapeHtml(t("dCon"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v270) => _v270.CON), () => 10))} ${escapeHtml(t("dInt"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v271) => _v271.INT), () => 10))} ${escapeHtml(t("dWis"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v272) => _v272.WIS), () => 10))} ${escapeHtml(t("dCha"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v273) => _v273.CHA), () => 10))}
                   </div>`
                 : `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
                     <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.occupation)} · ${escapeHtml(tr("dAgeYears", { n: preview.character.age }))}）<br/>
-                    HP ${preview.character.hp}/${preview.character.max_hp} · SAN ${preview.character.san}/99 · MP ${preview.character.mp} · ${escapeHtml(t("qsLuck"))} ${preview.character.luck}<br/>
-                    ${escapeHtml(t("cStr"))} ${_nn(_oc(preview.character.stats, (_v274) => _v274.STR), () => 50)} ${escapeHtml(t("cCon"))} ${_nn(_oc(preview.character.stats, (_v275) => _v275.CON), () => 50)} ${escapeHtml(t("cDex"))} ${_nn(_oc(preview.character.stats, (_v276) => _v276.DEX), () => 50)} ${escapeHtml(t("cPow"))} ${_nn(_oc(preview.character.stats, (_v277) => _v277.POW), () => 50)} ${escapeHtml(t("cInt"))} ${_nn(_oc(preview.character.stats, (_v278) => _v278.INT), () => 50)} ${escapeHtml(t("cEdu"))} ${_nn(_oc(preview.character.stats, (_v279) => _v279.EDU), () => 50)}
+                    HP ${escapeHtml(preview.character.hp)}/${escapeHtml(preview.character.max_hp)} · SAN ${escapeHtml(preview.character.san)}/99 · MP ${escapeHtml(preview.character.mp)} · ${escapeHtml(t("qsLuck"))} ${escapeHtml(preview.character.luck)}<br/>
+                    ${escapeHtml(t("cStr"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v274) => _v274.STR), () => 50))} ${escapeHtml(t("cCon"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v275) => _v275.CON), () => 50))} ${escapeHtml(t("cDex"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v276) => _v276.DEX), () => 50))} ${escapeHtml(t("cPow"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v277) => _v277.POW), () => 50))} ${escapeHtml(t("cInt"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v278) => _v278.INT), () => 50))} ${escapeHtml(t("cEdu"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v279) => _v279.EDU), () => 50))}
                   </div>`)
             : "";
           return `
