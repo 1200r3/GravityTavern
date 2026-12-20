@@ -1,4 +1,4 @@
-import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText } from "/drawer.js?v=4.8";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.8";
 import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, _oc, _nn } from "/i18n.js?v=4.8";
 import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.8";
 
@@ -1934,7 +1934,7 @@ function renderStory(data) {
         appState.lastSignature = _oc(json.server, (_v159) => _v159.stateTag) || "";
         renderHeader(json);
         renderStory(json);
-        showToast(json.message || t("rollbackDone"));
+        showToast(actionToast(json, "rollbackDone"));
       } catch (err) {
         showToast(err.message);
       }
@@ -1957,7 +1957,7 @@ function renderStory(data) {
         renderHeader(json);
         renderStory(json);
         if (appState.isSending) startProgressLoops();
-        showToast(json.message || t("rewriteStarted"));
+        showToast(actionToast(json, "rewriteStarted"));
       } catch (err) {
         showToast(err.message);
       }
@@ -2254,7 +2254,7 @@ async function triggerArchive() {
     el.sendBtn.disabled = appState.isSending;
     renderHeader(json);
     renderStory(json);
-    showToast(json.message || t("archiveStarted"));
+    showToast(actionToast(json, "archiveStarted"));
     if (appState.isSending) startProgressLoops();
   } catch (err) {
     showToast(err.message);
