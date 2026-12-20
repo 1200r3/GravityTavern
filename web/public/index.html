@@ -9,7 +9,7 @@
   <title>引力酒馆 · GravityTavern</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-256.png" />
-  <link rel="stylesheet" href="/styles.css?v=4.6" />
+  <link rel="stylesheet" href="/styles.css?v=4.7" />
 </head>
 <body>
   <!-- 界面图标（内联 SVG，不依赖系统 emoji 字体） -->
@@ -394,24 +394,36 @@
   <script>
     window.__gtBootDone = false;
     (function () {
+      /* 模块脚本加载失败时 i18n.js 也可能没加载，这里自带三语短句 */
+      var L = (function () {
+        var v = "";
+        try { v = localStorage.getItem("rp_lang") || ""; } catch (e) { v = ""; }
+        v = v || String(navigator.language || "").toLowerCase();
+        return v.indexOf("ja") === 0 ? "ja" : v.indexOf("en") === 0 ? "en" : "zh";
+      })();
+      var M = {
+        zh: { title: "页面没能完成加载", btn: "清除缓存并重新连接", timeout: "脚本或状态加载超时", script: "脚本运行异常", slow: "15 秒内没有连上电脑，可能是旧缓存，或热点、局域网已断开" },
+        en: { title: "The page didn't finish loading", btn: "Clear cache and reconnect", timeout: "Loading timed out", script: "A script error occurred", slow: "Couldn't reach the PC within 15 seconds. It may be an old cache, or the hotspot / LAN dropped" },
+        ja: { title: "ページを読み込めませんでした", btn: "キャッシュを消して再接続", timeout: "読み込みがタイムアウトしました", script: "スクリプトでエラーが発生しました", slow: "15 秒以内に PC に接続できませんでした。古いキャッシュか、ホットスポット・LAN の切断が考えられます" }
+      }[L];
       function showBootFallback(msg) {
         if (window.__gtBootDone) return;
         var box = document.getElementById("storyContainer");
         if (!box) return;
-        var safe = String(msg || "脚本或状态加载超时").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        box.innerHTML = '<div class="error-banner"><div><strong>页面没能完成加载</strong></div><div>' + safe + '</div><div class="error-actions"><button class="btn-xs accent" type="button" onclick="location.replace(\'/?t=\'+Date.now())">清理缓存重新连接</button></div></div>';
+        var safe = String(msg || M.timeout).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        box.innerHTML = '<div class="error-banner" role="alert"><div><strong>' + M.title + '</strong></div><div class="notice-body">' + safe + '</div><div class="error-actions"><button class="btn-xs solid" type="button" onclick="location.replace(\'/?t=\'+Date.now())">' + M.btn + '</button></div></div>';
       }
       window.addEventListener("error", function (ev) {
-        if (!window.__gtBootDone) showBootFallback((ev && ev.message) || "脚本运行异常");
+        if (!window.__gtBootDone) showBootFallback((ev && ev.message) || M.script);
       });
       window.addEventListener("unhandledrejection", function (ev) {
         if (!window.__gtBootDone && ev && ev.reason) showBootFallback(ev.reason.message || String(ev.reason));
       });
       setTimeout(function () {
-        if (!window.__gtBootDone) showBootFallback("15 秒内没有连上电脑（可能是旧缓存，或热点/局域网已断开）");
+        if (!window.__gtBootDone) showBootFallback(M.slow);
       }, 15000);
     })();
   </script>
-  <script src="/app.js?v=4.6" type="module"></script>
+  <script src="/app.js?v=4.7" type="module"></script>
 </body>
 </html>

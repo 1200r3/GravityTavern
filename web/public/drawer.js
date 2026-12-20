@@ -1,23 +1,27 @@
-import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.6";
-import { uiConfirm, uiPrompt } from "/ux.js?v=4.6";
+import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.7";
+import { uiConfirm, uiPrompt } from "/ux.js?v=4.7";
 
-export function cliHelp(agy, admin) {
+/* CLI 排查卡片：首页与控制台共用。错误码只放进“复制给 Agent”的文字里，标题只写人能看懂的话；
+   每条命令旁边有一键复制；actions 是调用方追加的按钮（如重新检测），放在卡片内部 */
+export function cliHelp(agy, admin, actions) {
   const code = agy.issue || (!agy.available ? (agy.bin ? "CLI_PROBE_FAILED" : "CLI_NOT_FOUND") : "");
   if (!code) return "";
-  if (!admin) return '<div class="notice is-warn">' + escapeHtml(t("agyMissingRemoteSub")) + '</div>';
+  if (!admin) return `<div class="notice is-warn" role="status"><div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t("agyRemoteTitle"))}</div><div class="notice-body">${escapeHtml(t("agyMissingRemoteSub"))}</div></div>`;
   const missing = code === "CLI_NOT_FOUND";
   const login = code === "LOGIN_REQUIRED";
   const key = missing ? "cliFind" : login ? "cliLogin" : code === "CLI_TIMEOUT" ? "cliSlow" :
     code === "AGY_BIN_INVALID" ? "cliPath" : code === "MODELS_UNAVAILABLE" ? "cliModels" : "cliFail";
   const command = login ? "agy login" : code === "MODELS_UNAVAILABLE" ? "agy models" : "agy --version";
   const local = agy.windows ? '& "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" ' + command.slice(4) : "";
+  const cmd = (text) => `<div class="cli-cmd"><code>${escapeHtml(text)}</code><button type="button" class="btn-xs" data-copy-cmd aria-label="${escapeHtml(t("cpCopy"))}" title="${escapeHtml(t("cpCopy"))}">${svgIcon("i-copy")}</button></div>`;
+  const install = missing ? `<a class="btn-xs solid" href="https://antigravity.google/docs/getting-started/?tab=cli" target="_blank" rel="noopener noreferrer">${svgIcon("i-link")}${escapeHtml(t("cliInstall"))}</a>` : "";
   return `<section class="notice is-warn cli-help" role="status">
-    <div class="notice-title">${escapeHtml(t(key))} · ${escapeHtml(code)}</div>
+    <div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t(key))}</div>
     <div class="notice-body">${escapeHtml(t(key + "Sub"))}</div>
-    <code>${command}</code>
-    ${local ? `<div class="notice-body">${escapeHtml(t("cliPowerShell"))}</div><code>${escapeHtml(local)}</code>` : ""}
-    ${missing ? `<div><a class="btn-xs solid" href="https://antigravity.google/docs/getting-started/?tab=cli" target="_blank" rel="noopener noreferrer">${escapeHtml(t("cliInstall"))} ↗</a></div>` : ""}
-    <details><summary>${escapeHtml(t("cliAgent"))}</summary><p>GravityTavern · ${escapeHtml(code)} · ${escapeHtml(t("cliPrompt"))}</p><button type="button" class="btn-xs" data-copy-cli>${escapeHtml(t("cpCopy"))}</button></details>
+    ${cmd(command)}
+    ${local ? `<div class="notice-body">${escapeHtml(t("cliPowerShell"))}</div>${cmd(local)}` : ""}
+    ${install || actions ? `<div class="error-actions">${install}${actions || ""}</div>` : ""}
+    <details><summary>${escapeHtml(t("cliAgent"))}</summary><p>GravityTavern · ${escapeHtml(code)} · ${escapeHtml(t("cliPrompt"))}</p><button type="button" class="btn-xs" data-copy-cli>${svgIcon("i-copy")}${escapeHtml(t("cpCopy"))}</button></details>
   </section>`;
 }
 
@@ -1206,7 +1210,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           ${p.systemPrompt ? `<p><strong>${escapeHtml(t("dSysConstraint"))}</strong>${escapeHtml(p.systemPrompt)}</p>` : ""}
           ${(p.blocks || []).map((b) => `<p>• <strong>${escapeHtml(b.name)}</strong>${b.enabled ? "" : escapeHtml(t("dDisabled"))}${escapeHtml(t("dColon"))}${escapeHtml(b.content)}</p>`).join("")}
           ${p.postHistoryInstructions ? `<p><strong>${escapeHtml(t("dPostConstraint"))}</strong>${escapeHtml(p.postHistoryInstructions)}</p>` : ""}
-          ${(p.unsupported || []).length ? `<p style="color:var(--accent)">ℹ️ ${escapeHtml(p.unsupported.join("；"))}</p>` : ""}
+          ${(p.unsupported || []).length ? `<p class="notice-inline">${svgIcon("i-info")}${escapeHtml(t("dUnsupported"))}${escapeHtml(p.unsupported.join(t("dListSep")))}</p>` : ""}
         </div>
       `;
       return `
@@ -1425,7 +1429,10 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     if (u.status === "error") {
       let box;
       if (u.authStatus === "required") {
-        box = `<div class="notice"><div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t("doctorAuthRequired"))}</div></div>`;
+        /* 电脑端直接给可复制的登录命令，与首页排查卡片一致 */
+        box = isLocalAdmin
+          ? cliHelp({ available: true, issue: "LOGIN_REQUIRED" }, true)
+          : `<div class="notice"><div class="notice-title">${svgIcon("i-alert")}${escapeHtml(t("doctorAuthRequired"))}</div></div>`;
       } else if (u.usageStatus === "timeout" || u.httpStatus === 504) {
         box = `<div class="notice is-warn"><div class="notice-title">${svgIcon("i-clock")}${escapeHtml(t("usageTimeout"))}</div><div class="notice-body">${escapeHtml(t("usageTimeoutSub"))}</div></div>`;
       } else if (u.httpStatus === 503) {
@@ -1556,7 +1563,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         showToast(json.message || t("modelRefresh"));
       } catch (err) {
         b.disabled = false;
-        b.textContent = err.message + " · " + t("cliNetwork");
+        b.innerHTML = `${svgIcon("i-refresh")}${escapeHtml(t("modelRefresh"))}`;
+        showToast(err.message + " · " + t("cliNetwork"));
       }
     }));
     _oc(document.getElementById("resetConvBtn"), (b) => b.addEventListener("click", async () => {
@@ -1697,7 +1705,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             <div class="info-head">
               <h3>${svgIcon("i-scroll")}${escapeHtml(turn.turnLabel)}</h3>
               <button class="fav-btn ${bm ? "active" : ""}" type="button" data-arch-fav="${idx}">
-                ${bm ? `★ ${escapeHtml(tr("dBookmarked", { cat: bm.category }))}` : `☆ ${escapeHtml(t("dBookmarkThis"))}`}
+                ${svgIcon("i-star")}${bm ? escapeHtml(tr("dBookmarked", { cat: bm.category })) : escapeHtml(t("dBookmarkThis"))}
               </button>
             </div>
             ${turn.playerText ? `<div class="archive-player-box"><strong>${escapeHtml(t("dYou"))}</strong>${escapeHtml(turn.playerText)}</div>` : ""}
@@ -1836,7 +1844,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       return `
         <div class="info-block active-card">
           <div class="info-head">
-            <h3>⭐ ${escapeHtml(b.turnLabel)}</h3>
+            <h3>${svgIcon("i-star")}${escapeHtml(b.turnLabel)}</h3>
             <span class="module-tag">${escapeHtml(b.category)}</span>
           </div>
           <div class="info-sub">${escapeHtml(b.campaignTitle || t("defaultCampaign"))} · ${escapeHtml(t("dSource"))}${escapeHtml(b.sourceFile || "active_session.md")}</div>
