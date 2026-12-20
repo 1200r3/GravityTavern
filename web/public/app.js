@@ -1,6 +1,12 @@
-import { cliHelp, escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.7";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.7";
-import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.7";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.9";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, displayCategory, _oc, _nn } from "/i18n.js?v=4.9";
+import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.9";
+
+// Numbers from character files may be missing or malformed; fall back instead of showing NaN.
+function finiteOr(value, fallback) {
+  const n = Number(value);
+  return isFinite(n) ? n : fallback;
+}
 
 function svgIcon(id, extraClass) {
   return `<svg class="icon${extraClass ? ` ${extraClass}` : ""}" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -141,11 +147,19 @@ const appState = {
 
 let scrollLatest = null;
 
+// Long messages (snapshot or write errors) need more than 2.5 s to read: about 140 ms per CJK
+// character and 55 ms per other character, kept between 2.5 s and 9 s.
+function toastDuration(msg) {
+  const text = String(msg || "");
+  const cjk = (text.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length;
+  return Math.min(9000, Math.max(2500, cjk * 140 + (text.length - cjk) * 55));
+}
+
 function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.remove("hidden");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.toast.classList.add("hidden"), 2500);
+  showToast._t = setTimeout(() => el.toast.classList.add("hidden"), toastDuration(msg));
 }
 
 async function apiPost(url, payload) {
@@ -1300,7 +1314,7 @@ function renderHeader(data) {
 
   const turn = _nn(_nn(dmFm.turn, () => fm.turn), () => 0);
   const location = fm.location || dmFm.location || "";
-  const day = fm.day ? (appState.lang === "zh-CN" ? `第 ${fm.day} 天` : appState.lang === "ja" ? `${fm.day}日目` : `Day ${fm.day}`) : "";
+  const day = fm.day ? tr("dayN", { n: fm.day }) : "";
   const time = fm.time || "";
   const weather = fm.weather || "";
   const camp = getActiveCampaign(data);
@@ -1445,7 +1459,7 @@ function openBookmarkModal(ctx) {
   };
 
   el.bmModalTitle.textContent = ctx.id ? t("bmEditTitle") : t("bmAddTitle");
-  el.bmModalMeta.textContent = `${ctx.campaignTitle || t("bmDefaultCampaign")} · ${ctx.turnLabel || t("bmDefaultLabel")}`;
+  el.bmModalMeta.textContent = `${ctx.campaignTitle || t("bmDefaultCampaign")} · ${displayTurnLabel(ctx.turnLabel) || t("bmDefaultLabel")}`;
   el.bmNewCatInput.value = "";
   el.bmNoteInput.value = ctx.note || "";
   el.deleteBmModalBtn.classList.toggle("hidden", !ctx.id);
@@ -1453,7 +1467,7 @@ function openBookmarkModal(ctx) {
   const renderModalChips = () => {
     const curCat = _oc(appState.bmModalCtx, (_v96) => _v96.selectedCategory) || cats[0];
     el.bmCatChips.innerHTML = cats
-      .map((c) => `<button class="cat-pill ${curCat === c ? "active" : ""}" type="button" data-bm-pick-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`)
+      .map((c) => `<button class="cat-pill ${curCat === c ? "active" : ""}" type="button" data-bm-pick-cat="${escapeHtml(c)}">${escapeHtml(displayCategory(c))}</button>`)
       .join("");
     el.bmCatChips.querySelectorAll("[data-bm-pick-cat]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -1467,16 +1481,23 @@ function openBookmarkModal(ctx) {
   showOverlay(el.bmModalBackdrop);
 }
 
+function firstGlyph(text) {
+  return Array.from(String(text || "").trim())[0] || "";
+}
+
 function resolveSpeakerAvatar(data, role, label) {
-  if (role === "player") return { text: "你", avatar: "" };
-  if (role === "prologue") return { text: "序", avatar: "" };
-  const cleanLabel = String(label || "").replace(/^🎭\s*/, "").replace(/^🐱\s*/, "").trim();
+  if (role === "player") return { text: t("avatarYou"), avatar: "" };
+  if (role === "prologue") return { text: t("avatarPrologue"), avatar: "" };
+  const rawLabel = String(label || "");
+  const cleanLabel = rawLabel.replace(/^🎭\s*/, "").replace(/^🐱\s*/, "").trim();
   const npcs = _oc(data, (_v97) => _oc(_v97.characters, (_v98) => _v98.npcs)) || [];
   const matched = npcs.find((n) => cleanLabel && (_oc(n.frontmatter, (_v99) => _v99.name) === cleanLabel || cleanLabel.includes(_oc(n.frontmatter, (_v100) => _v100.name) || "___")));
   if (_oc(matched, (_v101) => _oc(_v101.frontmatter, (_v102) => _v102.avatar))) {
-    return { text: cleanLabel.slice(0, 1) || "D", avatar: matched.frontmatter.avatar };
+    return { text: firstGlyph(cleanLabel) || "D", avatar: matched.frontmatter.avatar };
   }
-  return { text: _oc(label, (_v103) => _v103.includes("基米")) ? "🐱" : (cleanLabel.slice(0, 1) || "D"), avatar: "" };
+  // The helper's name differs by language, so it is recognised by its 🐱 prefix.
+  const isHelper = /^🐱/.test(rawLabel) || rawLabel.indexOf("基米") >= 0;
+  return { text: isHelper ? "🐱" : (firstGlyph(cleanLabel) || "D"), avatar: "" };
 }
 
 function displayLabel(item) {
@@ -1489,7 +1510,7 @@ function displayLabel(item) {
 function renderMessageCard(item, extraMeta = "", favCtx = null, footerHtml = "") {
   const turnAttr = Number.isFinite(item.turnNum) ? ` data-turn-num="${item.turnNum}"` : "";
   if (item.role === "divider") {
-    return `<div class="turn-divider"${turnAttr}><span>${escapeHtml(item.label)}</span></div>`;
+    return `<div class="turn-divider"${turnAttr}><span>${escapeHtml(displayTurnLabel(item.label))}</span></div>`;
   }
   const av = resolveSpeakerAvatar(appState.data, item.role, item.label);
   const avatarHtml = av.avatar
@@ -1572,12 +1593,12 @@ function renderDirectChatStream(data, blocks) {
         const existingBm = findBookmarkForStream(data, _oc(thread, (_v107) => _v107.id) || "chat:default", turnLabel);
         blocks.push(
           renderMessageCard(
-            { role: "dm", label: "🐱 基米奈", text: m.text, filesChanged: m.filesChanged },
+            { role: "dm", label: "🐱 " + t("assistantName"), text: m.text, filesChanged: m.filesChanged },
             meta,
             {
               id: _oc(existingBm, (_v108) => _v108.id) || null,
               campaignId: _oc(thread, (_v109) => _v109.id) || "chat:default",
-              campaignTitle: _oc(thread, (_v110) => _v110.title) || "直接对话",
+              campaignTitle: _oc(thread, (_v110) => _v110.title) || t("directChatTitle"),
               turnLabel,
               sourceFile: "direct_chat",
               playerText: prevUserMsg,
@@ -1636,7 +1657,7 @@ function renderRpStream(data, blocks) {
   const turn = _nn(_nn(dmFm.turn, () => _oc(data.currentState, (_v121) => _oc(_v121.frontmatter, (_v122) => _v122.turn))), () => 0);
   const camp = getActiveCampaign(data);
   const campId = _oc(camp, (_v123) => _v123.id) || "rp:default";
-  const campTitle = _oc(camp, (_v124) => _v124.title) || "默认跑团";
+  const campTitle = _oc(camp, (_v124) => _v124.title) || t("defaultCampaign");
 
   const greetCtx = turn === 0 ? getGreetingCtx(data) : null;
   if (greetCtx) {
@@ -1723,7 +1744,7 @@ function renderRpStream(data, blocks) {
     }
 
     if (blocks.length === 0) {
-      blocks.push(renderMessageCard({ role: "prologue", label: "序幕", text: "故事即将开始，写下你的第一轮行动吧。" }));
+      blocks.push(renderMessageCard({ role: "prologue", label: "序幕", text: t("storyStart") }));
     }
   } else {
     if (turn === 0) {
@@ -1882,9 +1903,9 @@ function renderStory(data) {
         renderHeader(json);
         renderStory(json);
         scrollToBottom();
-        showToast(json.message || t("forkDone"));
+        showToast(tr("forkDoneNamed", { n: targetTurn, title: nextTitle.trim() || defaultTitle }));
       } catch (err) {
-        showToast(err.message);
+        showToast(forkErrorText(err));
       }
     });
   });
@@ -1920,7 +1941,7 @@ function renderStory(data) {
         appState.lastSignature = _oc(json.server, (_v159) => _v159.stateTag) || "";
         renderHeader(json);
         renderStory(json);
-        showToast(json.message || t("rollbackDone"));
+        showToast(actionToast(json, "rollbackDone"));
       } catch (err) {
         showToast(err.message);
       }
@@ -1943,7 +1964,7 @@ function renderStory(data) {
         renderHeader(json);
         renderStory(json);
         if (appState.isSending) startProgressLoops();
-        showToast(json.message || t("rewriteStarted"));
+        showToast(actionToast(json, "rewriteStarted"));
       } catch (err) {
         showToast(err.message);
       }
@@ -2070,7 +2091,7 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
     location.replace("/");
     return;
   }
-  if (!json.ok) throw new Error(json.error || "读取状态失败");
+  if (!json.ok) throw new Error(json.error || t("stateLoadFailed"));
 
   if (json.unchanged) {
     if (_oc(json.server, (_v177) => _v177.isRunning) && !appState.pollTimer) {
@@ -2240,7 +2261,7 @@ async function triggerArchive() {
     el.sendBtn.disabled = appState.isSending;
     renderHeader(json);
     renderStory(json);
-    showToast(json.message || t("archiveStarted"));
+    showToast(actionToast(json, "archiveStarted"));
     if (appState.isSending) startProgressLoops();
   } catch (err) {
     showToast(err.message);
@@ -2289,8 +2310,8 @@ function renderDiceTray(data) {
     const skills = Object.entries(pcSkillsObj);
     const defaultSkills = data.cocDefaultSkills || {};
     const allKnownSkillNames = Array.from(new Set([...Object.keys(pcSkillsObj), ...Object.keys(defaultSkills)]));
-    const luckVal = Number(_nn(fm.luck, () => 50));
-    const sanVal = Number(_nn(fm.san, () => 55));
+    const luckVal = finiteOr(_nn(fm.luck, () => 50), 50);
+    const sanVal = finiteOr(_nn(fm.san, () => 55), 55);
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
         <span class="trpg-label">${escapeHtml(t("dtCoc"))}</span>
@@ -2410,7 +2431,7 @@ function renderDiceTray(data) {
     const skills = Object.entries(fm.skills && typeof fm.skills === "object" ? fm.skills : {
       "察觉": 3, "隐匿": 5, "巧手": 5, "游说": 3, "运动": 2,
     });
-    const initMod = Number(_nn(_nn(fm.initiative_mod, () => fm.initiative), () => 2));
+    const initMod = finiteOr(_nn(_nn(fm.initiative_mod, () => fm.initiative), () => 2), 2);
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
         <span class="trpg-label">${escapeHtml(t("dtDnd"))}</span>
@@ -2656,7 +2677,7 @@ function bindEvents() {
       const json = await apiPost("/api/mode", { executionMode: next });
       appState.data = json;
       renderComposerMode(json);
-      showToast(next === "tavern" ? "已切回：原生酒馆单次直出（最省额度）" : "已切到：Agent 工具模式（可联网/改复杂文件）");
+      showToast(t(next === "tavern" ? "toastModeTavern" : "toastModeAgent"));
     } catch (err) {
       showToast(err.message);
     }
@@ -2670,12 +2691,8 @@ function bindEvents() {
       const json = await apiPost("/api/mode", { lengthMode: next });
       appState.data = json;
       renderComposerMode(json);
-      const label = {
-        epic: "畅写长卷（2500~6000+ 字自由铺陈，不设上限）",
-        rich: "细腻长文（1500~3500+ 字）",
-        standard: "适中紧凑（700~1200 字）",
-      }[next];
-      showToast(`篇幅已切为：${label}`);
+      const label = t({ epic: "lengthEpicFull", rich: "lengthRichFull", standard: "lengthStandardFull" }[next] || "lengthStandardFull");
+      showToast(tr("toastLength", { l: label }));
     } catch (err) {
       showToast(err.message);
     }
@@ -2731,7 +2748,7 @@ function bindEvents() {
       if (!el.sheetBackdrop.classList.contains("hidden")) {
         drawer.render(appState.activeTab);
       }
-      showToast(json.message || "已保存到精选");
+      showToast(t("favSaved"));
     } catch (err) {
       showToast(err.message);
     }
@@ -2749,7 +2766,7 @@ function bindEvents() {
       if (!el.sheetBackdrop.classList.contains("hidden")) {
         drawer.render(appState.activeTab);
       }
-      showToast(json.message || "已移出精选");
+      showToast(t("favRemoved"));
     } catch (err) {
       showToast(err.message);
     }
@@ -2772,21 +2789,21 @@ function bindEvents() {
 
   el.refreshBtn.addEventListener("click", async () => {
     await refreshState(false);
-    showToast("已同步最新档案");
+    showToast(t("toastSynced"));
   });
 
   el.tplCharBtn.addEventListener("click", () => {
-    el.icInput.value = "帮我新建一个NPC人物卡：\n名字：\n身份与外貌：\n性格与说话习惯：\n核心秘密：";
+    el.icInput.value = t("tplCharPrompt");
     autoResizeTextarea();
     el.icInput.focus();
   });
   el.tplWorldBtn.addEventListener("click", () => {
-    el.icInput.value = "帮我新增/修改世界书设定：\n";
+    el.icInput.value = t("tplWorldPrompt");
     autoResizeTextarea();
     el.icInput.focus();
   });
   el.tplResetBtn.addEventListener("click", () => {
-    el.icInput.value = "帮我把当前题材、世界观、主角与NPC档案、开局状态和序幕全部改写为：\n【目标题材】：";
+    el.icInput.value = t("tplResetPrompt");
     autoResizeTextarea();
     el.icInput.focus();
   });
@@ -2796,7 +2813,7 @@ function bindEvents() {
       appState.data = json;
       renderHeader(json);
       renderStory(json);
-      showToast(json.message || "已清空");
+      showToast(t("toastCleared"));
     } catch (err) {
       showToast(err.message);
     }

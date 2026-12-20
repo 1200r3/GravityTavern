@@ -1,5 +1,5 @@
-import { _oc, _nn, t, tr, relTime } from "/i18n.js?v=4.7";
-import { uiConfirm, uiPrompt } from "/ux.js?v=4.7";
+import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel, displayCategory } from "/i18n.js?v=4.9";
+import { uiConfirm, uiPrompt } from "/ux.js?v=4.9";
 
 /* CLI 排查卡片：首页与控制台共用。错误码只放进“复制给 Agent”的文字里，标题只写人能看懂的话；
    每条命令旁边有一键复制；actions 是调用方追加的按钮（如重新检测），放在卡片内部 */
@@ -32,6 +32,26 @@ function svgIcon(id) {
 /**
  * Management Drawer UI: Sessions (RP Campaigns + Direct Chats), Characters, Worldbooks, State, System.
  */
+
+// The fork API answers in Chinese. Chinese users see the server text as is;
+// English and Japanese users get the same meaning in their language.
+// Server confirmations are Chinese. Chinese users keep the server text (it can carry details);
+// English and Japanese users get a local line for the same action.
+export function actionToast(json, key, vars) {
+  const raw = json && json.message;
+  if (raw && getLang() === "zh-CN") return raw;
+  return vars ? tr(key, vars) : t(key);
+}
+
+export function forkErrorText(err) {
+  const raw = (err && err.message) || "";
+  if (!err || err.network || (raw && getLang() === "zh-CN")) return raw || t("forkErrSnapshot");
+  if (err.status === 409) return t("forkErrBusy");
+  if (err.status === 500) return t(raw.indexOf("恢复未完成") >= 0 ? "forkErrUnsafe" : "forkErrWrite");
+  if (err.status === 404 && raw.indexOf("原存档") >= 0) return t("forkErrSource");
+  if (err.status === 400 || err.status === 404) return t("forkErrSnapshot");
+  return raw || t("forkErrSnapshot");
+}
 
 export function escapeHtml(str) {
   return String(_nn(str, () => ""))
@@ -264,9 +284,9 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             <label>${escapeHtml(t("dCastLabel"))}</label>
             <div class="check-grid" id="newRpCharChecks">
               ${allChars.map((c) => {
-                const sysTag = _oc(c.frontmatter, (_v264) => _v264.system) ? `·${c.frontmatter.system}` : "";
+                const sysTag = _oc(c.frontmatter, (_v264) => _v264.system) ? `·${escapeHtml(c.frontmatter.system)}` : "";
                 const checked = selectedMod ? (c.roleType === "pc" && _oc(c.frontmatter, (_v265) => _v265.system) === selectedMod.system) : true;
-                return `<label class="check-pill"><input type="checkbox" value="${escapeHtml(c.key)}" ${checked ? "checked" : ""} />${escapeHtml(_oc(c.frontmatter, (_v263) => _v263.name) || c.id)} (${c.roleType.toUpperCase()}${sysTag})</label>`;
+                return `<label class="check-pill"><input type="checkbox" value="${escapeHtml(c.key)}" ${checked ? "checked" : ""} />${escapeHtml(_oc(c.frontmatter, (_v263) => _v263.name) || c.id)} (${escapeHtml(String(c.roleType || "").toUpperCase())}${sysTag})</label>`;
               }).join("")}
             </div>
           </div>
@@ -428,7 +448,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           uiState.preselectedModuleId = null;
           onStateUpdate(json, json.session.id, true);
           _oc(document.getElementById("sheetBackdrop"), (_v304) => _v304.classList.add("hidden"));
-          showToast(json.message || t("dStarted"));
+          showToast(actionToast(json, "dStarted"));
         } catch (err) {
           showToast(err.message);
         }
@@ -463,7 +483,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (autoGenerateOpening) {
           _oc(document.getElementById("sheetBackdrop"), (_v312) => _v312.classList.add("hidden"));
         }
-        showToast(json.message);
+        showToast(actionToast(json, "msgSaveCreated"));
       } catch (err) {
         showToast(err.message);
       }
@@ -473,7 +493,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       const json = await apiPost("/api/sessions/create", { type: "chat", title });
       uiState.creatingSessionType = null;
       onStateUpdate(json, json.session.id, true);
-      showToast(json.message);
+      showToast(actionToast(json, "msgChatCreated"));
     }));
 
     sheetBody.querySelectorAll("[data-switch-sess]").forEach((btn) => {
@@ -497,8 +517,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         try {
           const json = await apiPost("/api/sessions/fork", { sourceCampaignId: id, targetTurn, title: forkTitle.trim() });
           onStateUpdate(json, _oc(json.session, (_v315) => _v315.id) || null, true);
-          showToast(json.message);
-        } catch (err) { showToast(err.message); }
+          showToast(tr("forkDoneNamed", { n: targetTurn, title: forkTitle.trim() || _oc(json.session, (s) => s.title) || baseTitle }));
+        } catch (err) { showToast(forkErrorText(err)); }
       });
     });
 
@@ -509,7 +529,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (!nextTitle || !nextTitle.trim()) return;
         const json = await apiPost("/api/sessions/rename", { id, title: nextTitle.trim() });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgRenamed", { title: nextTitle.trim() }));
       });
     });
 
@@ -520,7 +540,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (!okDel) return;
         const json = await apiPost("/api/sessions/delete", { id });
         onStateUpdate(json, _oc(json.server, (_v316) => _v316.activeChannel), true);
-        showToast(json.message);
+        showToast(actionToast(json, "msgDeleted"));
       });
     });
   }
@@ -543,13 +563,13 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             ? (isDnd
                 ? `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
                     <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.race)} ${escapeHtml(preview.character.class_name || preview.character.className || "")} Lv.1）<br/>
-                    HP ${preview.character.hp}/${preview.character.max_hp} · AC ${preview.character.ac} · ${escapeHtml(t("dInit"))} ${(_nn(preview.character.initiative_mod, () => 0)) >= 0 ? "+" : ""}${_nn(preview.character.initiative_mod, () => 0)}<br/>
-                    ${escapeHtml(t("dStr"))} ${_nn(_oc(preview.character.stats, (_v268) => _v268.STR), () => 10)} ${escapeHtml(t("dDex"))} ${_nn(_oc(preview.character.stats, (_v269) => _v269.DEX), () => 10)} ${escapeHtml(t("dCon"))} ${_nn(_oc(preview.character.stats, (_v270) => _v270.CON), () => 10)} ${escapeHtml(t("dInt"))} ${_nn(_oc(preview.character.stats, (_v271) => _v271.INT), () => 10)} ${escapeHtml(t("dWis"))} ${_nn(_oc(preview.character.stats, (_v272) => _v272.WIS), () => 10)} ${escapeHtml(t("dCha"))} ${_nn(_oc(preview.character.stats, (_v273) => _v273.CHA), () => 10)}
+                    HP ${escapeHtml(preview.character.hp)}/${escapeHtml(preview.character.max_hp)} · AC ${escapeHtml(preview.character.ac)} · ${escapeHtml(t("dInit"))} ${escapeHtml((_nn(preview.character.initiative_mod, () => 0)) >= 0 ? "+" : "")}${escapeHtml(_nn(preview.character.initiative_mod, () => 0))}<br/>
+                    ${escapeHtml(t("dStr"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v268) => _v268.STR), () => 10))} ${escapeHtml(t("dDex"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v269) => _v269.DEX), () => 10))} ${escapeHtml(t("dCon"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v270) => _v270.CON), () => 10))} ${escapeHtml(t("dInt"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v271) => _v271.INT), () => 10))} ${escapeHtml(t("dWis"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v272) => _v272.WIS), () => 10))} ${escapeHtml(t("dCha"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v273) => _v273.CHA), () => 10))}
                   </div>`
                 : `<div class="story-card" style="padding:10px;margin:8px 0;font-size:13px;">
                     <strong>${escapeHtml(preview.character.name)}</strong>（${escapeHtml(preview.character.occupation)} · ${escapeHtml(tr("dAgeYears", { n: preview.character.age }))}）<br/>
-                    HP ${preview.character.hp}/${preview.character.max_hp} · SAN ${preview.character.san}/99 · MP ${preview.character.mp} · ${escapeHtml(t("qsLuck"))} ${preview.character.luck}<br/>
-                    ${escapeHtml(t("cStr"))} ${_nn(_oc(preview.character.stats, (_v274) => _v274.STR), () => 50)} ${escapeHtml(t("cCon"))} ${_nn(_oc(preview.character.stats, (_v275) => _v275.CON), () => 50)} ${escapeHtml(t("cDex"))} ${_nn(_oc(preview.character.stats, (_v276) => _v276.DEX), () => 50)} ${escapeHtml(t("cPow"))} ${_nn(_oc(preview.character.stats, (_v277) => _v277.POW), () => 50)} ${escapeHtml(t("cInt"))} ${_nn(_oc(preview.character.stats, (_v278) => _v278.INT), () => 50)} ${escapeHtml(t("cEdu"))} ${_nn(_oc(preview.character.stats, (_v279) => _v279.EDU), () => 50)}
+                    HP ${escapeHtml(preview.character.hp)}/${escapeHtml(preview.character.max_hp)} · SAN ${escapeHtml(preview.character.san)}/99 · MP ${escapeHtml(preview.character.mp)} · ${escapeHtml(t("qsLuck"))} ${escapeHtml(preview.character.luck)}<br/>
+                    ${escapeHtml(t("cStr"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v274) => _v274.STR), () => 50))} ${escapeHtml(t("cCon"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v275) => _v275.CON), () => 50))} ${escapeHtml(t("cDex"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v276) => _v276.DEX), () => 50))} ${escapeHtml(t("cPow"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v277) => _v277.POW), () => 50))} ${escapeHtml(t("cInt"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v278) => _v278.INT), () => 50))} ${escapeHtml(t("cEdu"))} ${escapeHtml(_nn(_oc(preview.character.stats, (_v279) => _v279.EDU), () => 50))}
                   </div>`)
             : "";
           return `
@@ -740,7 +760,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         });
         uiState.lastImportReport = json.report;
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgImported"));
       } catch (err) {
         showToast(err.message);
       }
@@ -801,7 +821,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const json = await apiPost("/api/trpg/generate-char", payload);
         uiState.trpgGen = null;
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgCharGenerated"));
       } catch (err) {
         showToast(err.message);
       }
@@ -858,7 +878,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       const json = await apiPost("/api/characters/save", payload);
       uiState.editingChar = null;
       onStateUpdate(json, null, false);
-      showToast(json.message);
+      showToast(actionToast(json, "msgCharSaved"));
     }));
 
     sheetBody.querySelectorAll("[data-toggle-expand]").forEach((btn) => {
@@ -880,7 +900,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
         const json = await apiPost("/api/sessions/bindings", { id: camp.id, selectedCharacters: next });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgBindingsSaved"));
       });
     });
 
@@ -897,7 +917,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           selectedWorldbooks: (data.world || []).filter((w) => w.enabled).map((w) => w.id),
         });
         onStateUpdate(json, json.session.id, true);
-        showToast(json.message);
+        showToast(actionToast(json, "msgSaveCreated"));
       });
     });
 
@@ -921,7 +941,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const [roleType, id] = btn.dataset.delChar.split(":");
         const json = await apiPost("/api/characters/delete", { roleType, id });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgDeleted"));
       });
     });
   }
@@ -1008,7 +1028,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       });
       uiState.editingWorld = null;
       onStateUpdate(json, null, false);
-      showToast(json.message);
+      showToast(actionToast(json, "msgWorldSaved"));
     }));
 
     sheetBody.querySelectorAll("[data-toggle-expand]").forEach((btn) => {
@@ -1026,7 +1046,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const enabled = btn.dataset.nextEnabled === "true";
         const json = await apiPost("/api/world/toggle", { id, enabled });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, enabled ? "msgWorldOn" : "msgWorldOff"));
       });
     });
 
@@ -1051,7 +1071,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       btn.addEventListener("click", async () => {
         const json = await apiPost("/api/world/delete", { id: btn.dataset.delWorld });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgDeleted"));
       });
     });
   }
@@ -1252,7 +1272,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         });
         const json = await apiPost("/api/import", { filename: file.name, base64: b64, kindHint: "preset" });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgImported"));
       } catch (err) {
         showToast(err.message);
       }
@@ -1265,7 +1285,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             enabled: btn.dataset.nextEnabled === "true",
           });
           onStateUpdate(json, null, false);
-          showToast(json.message);
+          showToast(actionToast(json, btn.dataset.nextEnabled === "true" ? "msgPresetOn" : "msgPresetOff"));
         } catch (err) {
           showToast(err.message);
         }
@@ -1560,7 +1580,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const json = await apiPost("/api/models/refresh", {});
         if (setModelSource) setModelSource(json.modelSource || "unknown");
         onStateUpdate(json, null, false);
-        showToast(json.message || t("modelRefresh"));
+        showToast(actionToast(json, "msgModelsRefreshed"));
       } catch (err) {
         b.disabled = false;
         b.innerHTML = `${svgIcon("i-refresh")}${escapeHtml(t("modelRefresh"))}`;
@@ -1571,7 +1591,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       try {
         const json = await apiPost("/api/reset-chat", { target: server.activeCampaignId || "rp:default" });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "toastCleared"));
       } catch (err) { showToast(err.message); }
     }));
     _oc(document.getElementById("checkUpdateBtn"), (b) => b.addEventListener("click", async () => {
@@ -1703,9 +1723,9 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         return `
           <div class="info-block">
             <div class="info-head">
-              <h3>${svgIcon("i-scroll")}${escapeHtml(turn.turnLabel)}</h3>
+              <h3>${svgIcon("i-scroll")}${escapeHtml(displayTurnLabel(turn.turnLabel))}</h3>
               <button class="fav-btn ${bm ? "active" : ""}" type="button" data-arch-fav="${idx}">
-                ${svgIcon("i-star")}${bm ? escapeHtml(tr("dBookmarked", { cat: bm.category })) : escapeHtml(t("dBookmarkThis"))}
+                ${svgIcon("i-star")}${bm ? escapeHtml(tr("dBookmarked", { cat: displayCategory(bm.category) })) : escapeHtml(t("dBookmarkThis"))}
               </button>
             </div>
             ${turn.playerText ? `<div class="archive-player-box"><strong>${escapeHtml(t("dYou"))}</strong>${escapeHtml(turn.playerText)}</div>` : ""}
@@ -1809,7 +1829,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const catChipsHtml = `
       <div class="check-grid" style="margin-bottom:8px;">
         <button class="cat-pill ${bv.category === "ALL" ? "active" : ""}" type="button" data-bm-filter="ALL">${escapeHtml(tr("dAllCount", { n: counts.ALL }))}</button>
-        ${categories.map((c) => `<button class="cat-pill ${bv.category === c ? "active" : ""}" type="button" data-bm-filter="${escapeHtml(c)}">${escapeHtml(c)} (${counts[c] || 0})</button>`).join("")}
+        ${categories.map((c) => `<button class="cat-pill ${bv.category === c ? "active" : ""}" type="button" data-bm-filter="${escapeHtml(c)}">${escapeHtml(displayCategory(c))} (${counts[c] || 0})</button>`).join("")}
       </div>
     `;
 
@@ -1824,7 +1844,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
             ${categories.map((c) => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;">
-                <span>${svgIcon("i-folder")}${escapeHtml(tr("dCatCount", { c, n: counts[c] || 0 }))}</span>
+                <span>${svgIcon("i-folder")}${escapeHtml(tr("dCatCount", { c: displayCategory(c), n: counts[c] || 0 }))}</span>
                 <div style="display:flex;gap:5px;">
                   <button class="btn-xs" data-rename-cat="${escapeHtml(c)}" type="button">${escapeHtml(t("dRenameShort"))}</button>
                   ${categories.length > 1 ? `<button class="btn-xs danger" data-del-cat="${escapeHtml(c)}" type="button">${escapeHtml(t("deleteOk"))}</button>` : ""}
@@ -1844,8 +1864,8 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       return `
         <div class="info-block active-card">
           <div class="info-head">
-            <h3>${svgIcon("i-star")}${escapeHtml(b.turnLabel)}</h3>
-            <span class="module-tag">${escapeHtml(b.category)}</span>
+            <h3>${svgIcon("i-star")}${escapeHtml(displayTurnLabel(b.turnLabel))}</h3>
+            <span class="module-tag">${escapeHtml(displayCategory(b.category))}</span>
           </div>
           <div class="info-sub">${escapeHtml(b.campaignTitle || t("defaultCampaign"))} · ${escapeHtml(t("dSource"))}${escapeHtml(b.sourceFile || "active_session.md")}</div>
           ${b.note ? `<div class="bm-note-bar">${svgIcon("i-pin")}${escapeHtml(b.note)}</div>` : ""}
@@ -1894,7 +1914,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (!name) return showToast(t("dNeedCatName"));
         const json = await apiPost("/api/bookmarks/categories", { action: "add", name });
         onStateUpdate(json, null, false);
-        showToast(json.message);
+        showToast(actionToast(json, "msgCatAdded", { name }));
       } catch (err) {
         showToast(err.message);
       }
@@ -1903,12 +1923,13 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       btn.addEventListener("click", async () => {
         try {
           const oldName = btn.dataset.renameCat;
-          const nextName = await uiPrompt({ title: t("renameCatTitle"), value: oldName, okText: t("dlgSave") });
-          if (!nextName || !nextName.trim() || nextName.trim() === oldName) return;
+          const shownName = displayCategory(oldName);
+          const nextName = await uiPrompt({ title: t("renameCatTitle"), value: shownName, okText: t("dlgSave") });
+          if (!nextName || !nextName.trim() || nextName.trim() === oldName || nextName.trim() === shownName) return;
           const json = await apiPost("/api/bookmarks/categories", { action: "rename", name: oldName, newName: nextName.trim() });
           if (bv.category === oldName) bv.category = nextName.trim();
           onStateUpdate(json, null, false);
-          showToast(json.message);
+          showToast(actionToast(json, "msgCatRenamed", { name: nextName.trim() }));
         } catch (err) {
           showToast(err.message);
         }
@@ -1921,7 +1942,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           const json = await apiPost("/api/bookmarks/categories", { action: "delete", name });
           if (bv.category === name) bv.category = "ALL";
           onStateUpdate(json, null, false);
-          showToast(json.message);
+          showToast(actionToast(json, "msgCatDeleted", { name: displayCategory(name) }));
         } catch (err) {
           showToast(err.message);
         }
@@ -1952,7 +1973,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         try {
           const json = await apiPost("/api/bookmarks/delete", { id: btn.dataset.delBm });
           onStateUpdate(json, null, false);
-          showToast(json.message);
+          showToast(actionToast(json, "favRemoved"));
         } catch (err) {
           showToast(err.message);
         }

@@ -9,7 +9,7 @@
   <title>引力酒馆 · GravityTavern</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-256.png" />
-  <link rel="stylesheet" href="/styles.css?v=4.7" />
+  <link rel="stylesheet" href="/styles.css?v=4.9" />
 </head>
 <body>
   <!-- 界面图标（内联 SVG，不依赖系统 emoji 字体） -->
@@ -227,10 +227,13 @@
     </div>
     <div class="set-row">
       <span class="set-label" data-i18n="setLang">语言</span>
-      <div class="seg" role="group" data-i18n-aria="setLang" aria-label="语言">
-        <button type="button" data-set-lang="zh-CN">中文</button>
-        <button type="button" data-set-lang="en">EN</button>
-        <button type="button" data-set-lang="ja">日本語</button>
+      <div class="seg seg-lang" role="group" data-i18n-aria="setLang" aria-label="语言">
+        <button type="button" data-set-lang="zh-CN" lang="zh-CN">中文</button>
+        <button type="button" data-set-lang="en" lang="en">English</button>
+        <button type="button" data-set-lang="ja" lang="ja">日本語</button>
+        <button type="button" data-set-lang="fr" lang="fr">Français</button>
+        <button type="button" data-set-lang="ru" lang="ru">Русский</button>
+        <button type="button" data-set-lang="de" lang="de">Deutsch</button>
       </div>
     </div>
     <div class="set-row rp-only" id="viewModeRow">
@@ -424,6 +427,6 @@
       }, 15000);
     })();
   </script>
-  <script src="/app.js?v=4.7" type="module"></script>
+  <script src="/app.js?v=4.9" type="module"></script>
 </body>
 </html>
