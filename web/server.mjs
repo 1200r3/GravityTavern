@@ -285,8 +285,9 @@ function loadSessionMeta() {
 }
 
 async function saveSessionMeta(patch) {
-  cachedSession = { ...cachedSession, ...patch };
-  await writeAtomicFile(PATHS.sessionMeta, JSON.stringify(cachedSession, null, 2));
+  const next = { ...cachedSession, ...patch };
+  await writeAtomicFile(PATHS.sessionMeta, JSON.stringify(next, null, 2));
+  cachedSession = next;
 }
 
 function defaultChatsList() {
@@ -1917,7 +1918,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       await snapshotLiveCampaignToDir(ROOT_DIR, getCampaignDir(activeNow.id));
     }
 
-    const targetTurn = Math.max(0, Math.round(Number(body.targetTurn ?? 0)));
+    const targetTurn = body.targetTurn ?? 0;
     const newTitle = String(body.title || "").trim().slice(0, 40) || `${sourceCamp.title} · T${targetTurn}分叉`;
     const newCamp = {
       id: `rp:${Date.now().toString(36)}`,
@@ -1933,16 +1934,40 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       updatedAt: Date.now(),
     };
 
-    await branchCampaignFromTurn(ROOT_DIR, getCampaignDir(sourceCamp.id), {
-      targetTurn,
-      newCampaignDir: getCampaignDir(newCamp.id),
-      newTitle,
-    });
-    cachedCampaigns.push(newCamp);
-    await saveCampaignsMeta();
-    await saveSessionMeta({ activeCampaignId: newCamp.id, activeChannel: newCamp.id });
-
-    const state = await collectWorkspaceState(req);
+    const previousSession = cachedSession;
+    const destination = getCampaignDir(newCamp.id);
+    // Reserve a fresh directory before any writes. Never clean up an existing save.
+    await fsp.mkdir(destination);
+    let state;
+    let published = false;
+    try {
+      const result = await branchCampaignFromTurn(ROOT_DIR, getCampaignDir(sourceCamp.id), {
+        targetTurn, newCampaignDir: destination, newTitle,
+      });
+      if (!result.ok) {
+        await fsp.rmdir(destination);
+        return sendJson(res, 404, result);
+      }
+      cachedCampaigns.push(newCamp);
+      await saveCampaignsMeta();
+      published = true;
+      await saveSessionMeta({ activeCampaignId: newCamp.id, activeChannel: newCamp.id });
+      state = await collectWorkspaceState(req);
+    } catch {
+      cachedCampaigns = cachedCampaigns.filter(c => c !== newCamp);
+      const sessionChanged = cachedSession !== previousSession;
+      cachedSession = previousSession;
+      const restore = [];
+      if (activeNow) restore.push(restoreCampaignFromDirToLive(ROOT_DIR, getCampaignDir(activeNow.id)));
+      if (published) restore.push(saveCampaignsMeta());
+      if (sessionChanged) restore.push(saveSessionMeta({}));
+      const results = await Promise.allSettled(restore);
+      const failed = results.some(r => r.status === "rejected");
+      if (!failed) await fsp.rm(destination, { recursive: true, force: true });
+      return sendJson(res, 500, { ok: false, error: failed
+        ? "分叉写入失败，恢复未完成。请暂停操作，备份 sessions/campaigns 并检查磁盘与权限。"
+        : "分叉写入失败，已恢复原存档。请检查磁盘空间与写入权限后重试。" });
+    }
     sendJson(res, 200, {
       ok: true,
       session: newCamp,
@@ -2570,6 +2595,15 @@ function notifyTerminalPending(pending) {
 }
 
 // Serialize only admission, never the background generation or status polling.
+// These routes share the live Markdown workspace and campaign metadata.
+const campaignWrites = new Set([
+  "/api/chat", "/api/turn", "/api/turn/rollback", "/api/turn/rewrite", "/api/channel",
+  "/api/sessions/create", "/api/sessions/fork", "/api/sessions/delete", "/api/chats/delete",
+  "/api/sessions/rename", "/api/sessions/bindings", "/api/greeting", "/api/archive", "/api/retry",
+  "/api/model", "/api/mode", "/api/reset-chat", "/api/trpg/rest", "/api/trpg/adjust",
+  "/api/import", "/api/chats/new", "/api/trpg/generate-char", "/api/trpg/san-check",
+  "/api/characters/save", "/api/characters/delete",
+]);
 let admission = Promise.resolve();
 function admit(req, res, pathname, url) {
   const next = admission.then(() => handleApiRequest(req, res, pathname, url));
@@ -2642,7 +2676,7 @@ function createAppServer() {
       }
 
       if (pathname.startsWith("/api/")) {
-        if (req.method === "POST" && ["/api/chat", "/api/turn", "/api/sessions/fork"].includes(pathname)) {
+        if (req.method === "POST" && campaignWrites.has(pathname)) {
           await admit(req, res, pathname, url);
         } else {
           await handleApiRequest(req, res, pathname, url);

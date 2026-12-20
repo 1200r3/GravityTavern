@@ -3,6 +3,7 @@
  */
 
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 
@@ -26,9 +27,14 @@ export function parseScalar(raw) {
 
 export async function writeAtomicFile(filePath, content, encoding = "utf8") {
   await fsp.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fsp.writeFile(tmp, content, encoding);
-  await fsp.rename(tmp, filePath);
+  const tmp = filePath + "." + randomUUID() + ".tmp";
+  try {
+    await fsp.writeFile(tmp, content, encoding);
+    await fsp.rename(tmp, filePath);
+  } catch (err) {
+    await fsp.unlink(tmp).catch(() => {});
+    throw err;
+  }
 }
 
 export function parseMarkdownWithFrontmatter(text) {
@@ -1131,52 +1137,44 @@ export async function selectCampaignGreeting(rootDir, campaignDir, { greetingTex
   if (campaignDir) await snapshotLiveCampaignToDir(rootDir, campaignDir);
 }
 
-export async function branchCampaignFromTurn(rootDir, sourceCampaignDir, { targetTurn, newCampaignDir, newTitle = "" }) {
-  const safeTurn = Math.max(0, Math.round(Number(targetTurn) || 0));
-  await fsp.mkdir(newCampaignDir, { recursive: true });
-  const srcCpDir = path.join(sourceCampaignDir, "checkpoints", `turn-${safeTurn}`);
+// Never invent a historical state by changing the turn number on newer files.
+async function recordedTurn(dir) {
+  const files = ["dm_output.md", "current_state.md"];
+  const turns = await Promise.all(files.map(async file => {
+    const raw = await safeReadFile(path.join(dir, file), "");
+    if (!raw.trim()) return NaN;
+    return Number(parseMarkdownWithFrontmatter(raw).frontmatter.turn ?? 0);
+  }));
+  return turns.every(n => Number.isSafeInteger(n) && n >= 0) ? Math.max(...turns) : NaN;
+}
 
-  if (fs.existsSync(srcCpDir)) {
-    await restoreCampaignFromDirToLive(rootDir, srcCpDir);
-  } else {
-    // Fallback: restore full source campaign, then trim active_session.md at ### 第 N 轮
-    await restoreCampaignFromDirToLive(rootDir, sourceCampaignDir);
-    const logPath = path.join(rootDir, "sessions", "logs", "active_session.md");
-    const rawLog = (await safeReadFile(logPath, "")).replace(/\r\n/g, "\n");
-    if (safeTurn === 0) {
-      const splitIdx = rawLog.search(/\n###\s*第\s*1\s*轮/);
-      const trimmed = splitIdx > 0 ? rawLog.slice(0, splitIdx).trim() + "\n" : rawLog;
-      await writeAtomicFile(logPath, trimmed);
-    } else {
-      const nextHeaderRe = new RegExp(`\\n###\\s*第\\s*${safeTurn + 1}\\s*轮`);
-      const splitIdx = rawLog.search(nextHeaderRe);
-      if (splitIdx > 0) {
-        await writeAtomicFile(logPath, rawLog.slice(0, splitIdx).trim() + "\n");
-      }
-    }
-    const statePath = path.join(rootDir, "state", "current_state.md");
-    let stateRaw = await safeReadFile(statePath, "");
-    if (stateRaw) {
-      stateRaw = replaceFrontmatterField(stateRaw, "turn", String(safeTurn));
-      await writeAtomicFile(statePath, stateRaw);
-    }
-    const dmPath = path.join(rootDir, "turns", "dm_output.md");
-    let dmRaw = await safeReadFile(dmPath, "");
-    if (dmRaw) {
-      dmRaw = replaceFrontmatterField(dmRaw, "turn", String(safeTurn));
-      await writeAtomicFile(dmPath, dmRaw);
+export async function branchCampaignFromTurn(rootDir, sourceCampaignDir, { targetTurn, newCampaignDir, newTitle = "" }) {
+  const safeTurn = targetTurn;
+  const unavailable = { ok: false, error: "该轮没有可用的完整快照。请从当前回合或已有检查点分叉。" };
+  const current = await recordedTurn(sourceCampaignDir);
+  const snapshot = safeTurn === current ? sourceCampaignDir :
+    path.join(sourceCampaignDir, "checkpoints", "turn-" + safeTurn);
+  if (!Number.isSafeInteger(safeTurn) || safeTurn < 0 || !Number.isSafeInteger(current) ||
+      safeTurn > current || (snapshot !== sourceCampaignDir && await recordedTurn(snapshot) !== safeTurn)) {
+    return unavailable;
+  }
+  if (snapshot !== sourceCampaignDir) {
+    // A partially written checkpoint must not silently clear the log or summary.
+    for (const [file] of CAMPAIGN_FILES) {
+      const stat = await fsp.stat(path.join(snapshot, file)).catch(() => null);
+      if (!stat?.isFile()) return unavailable;
     }
   }
 
-  // Record clean fork checkpoint Turn N and snapshot to newCampaignDir
-  await snapshotLiveCampaignToDir(rootDir, newCampaignDir);
-  await createTurnCheckpoint(rootDir, newCampaignDir, safeTurn);
+  await restoreCampaignFromDirToLive(rootDir, snapshot);
+
   const metaTitle = newTitle ? `分叉自第 ${safeTurn} 轮 · ${newTitle}` : `分叉自第 ${safeTurn} 轮`;
   const sumPath = path.join(rootDir, "sessions", "summary.md");
   const curSum = await safeReadFile(sumPath, "");
   if (curSum && !curSum.includes(metaTitle)) {
     await writeAtomicFile(sumPath, `${curSum.trimEnd()}\n\n> 🌿 **分叉线起点**：${metaTitle}\n`);
-    await snapshotLiveCampaignToDir(rootDir, newCampaignDir);
   }
+  await snapshotLiveCampaignToDir(rootDir, newCampaignDir);
+  await createTurnCheckpoint(rootDir, newCampaignDir, safeTurn);
   return { ok: true, turn: safeTurn };
 }
