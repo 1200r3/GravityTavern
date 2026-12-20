@@ -81,6 +81,10 @@ html[data-theme="light"] {
 }
 
 /* 轻视觉小说：夜蓝 + 紫罗兰，头像对话 */
+/* Native controls (select pop-ups, scrollbars, checkboxes) follow the app theme, not the OS setting */
+:root { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
+
 html[data-visual="vn"] {
   --bg: #0f111b; --bg-elevated: #161927; --bg-card: #1e2235; --bg-hover: #272c44; --bg-sunken: #0b0d15;
   --border: rgba(185, 196, 255, 0.11); --border-strong: rgba(185, 196, 255, 0.22);
