@@ -1,6 +1,6 @@
-import { cliHelp, escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.6";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.6";
-import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.6";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController } from "/drawer.js?v=4.7";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.7";
+import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.7";
 
 function svgIcon(id, extraClass) {
   return `<svg class="icon${extraClass ? ` ${extraClass}` : ""}" aria-hidden="true"><use href="#${id}"/></svg>`;
@@ -508,10 +508,22 @@ function bindDeviceButtons(root, attrPrefix) {
 
 function openLanAuthModal(pendingList) {
   if (!el.lanAuthModalBackdrop || !el.lanAuthModalBody || !_oc(pendingList, (_v9) => _v9.length)) return;
-  el.lanAuthModalBody.innerHTML = pendingList.map((p) => pendingCardHtml(p, "modal")).join("")
+  const html = pendingList.map((p) => pendingCardHtml(p, "modal")).join("")
     + `<div class="info-sub" style="margin:4px 0 0;">${escapeHtml(t("cpTrustNote"))}</div>`;
-  bindDeviceButtons(el.lanAuthModalBody, "modal");
-  showOverlay(el.lanAuthModalBackdrop, { focusWithin: el.lanAuthModalBody });
+  const body = el.lanAuthModalBody;
+  const isOpen = !el.lanAuthModalBackdrop.classList.contains("hidden");
+  /* 状态轮询每隔几秒都会走到这里：内容没变就不重绘，否则按钮会在点击或键盘切换时被替换掉 */
+  if (isOpen && body.__gtHtml === html) return;
+  const hadFocus = isOpen && body.contains(document.activeElement);
+  body.__gtHtml = html;
+  body.innerHTML = html;
+  bindDeviceButtons(body, "modal");
+  if (!isOpen) {
+    showOverlay(el.lanAuthModalBackdrop, { focusWithin: body });
+  } else if (hadFocus || !el.lanAuthModalBackdrop.contains(document.activeElement)) {
+    const first = body.querySelector("button");
+    if (first) first.focus({ preventScroll: true });
+  }
 }
 
 function dismissLanModal() {
@@ -613,9 +625,12 @@ async function fetchQr() {
   }
 }
 
-document.addEventListener("click", event => {
-  const button = event.target.closest(".cli-help [data-copy-cli]");
-  if (button) copyText(button.parentElement.querySelector("p").textContent, "copiedText");
+/* CLI 排查卡片里的一键复制：命令行（data-copy-cmd）和给 Agent 的说明（data-copy-cli） */
+document.addEventListener("click", (event) => {
+  const button = event.target.closest(".cli-help [data-copy-cli], .cli-help [data-copy-cmd]");
+  if (!button) return;
+  const source = button.hasAttribute("data-copy-cmd") ? button.previousElementSibling : button.parentElement.querySelector("p");
+  if (source) copyText(source.textContent, "copiedText");
 });
 
 function copyText(text, okKey) {
@@ -846,7 +861,8 @@ function openHomeOverlay() {
     </button>`;
   const stepsBox = document.getElementById("homeSteps");
   if (stepsBox) {
-    stepsBox.innerHTML = isAdmin && appState.data ? homeStepsHtml(appState.data) : "";
+    if (isAdmin && appState.data) paintHomeSteps(stepsBox, appState.data);
+    else { stepsBox.__gtHtml = ""; stepsBox.innerHTML = ""; }
     stepsBox.classList.toggle("hidden", !(isAdmin && appState.data));
   }
   el.homeEntryGrid.innerHTML = [
@@ -870,21 +886,35 @@ function openHomeOverlay() {
     hideOverlay(el.homeOverlayBackdrop);
     openConnectPanel();
   }));
-  if (stepsBox) {
-    stepsBox.querySelectorAll("[data-home-step]").forEach((b) => b.addEventListener("click", () => {
-      const step = b.getAttribute("data-home-step");
-      hideOverlay(el.homeOverlayBackdrop);
-      if (step === "agy") {
-        el.storyViewport.scrollTop = 0;
-        const target = document.getElementById("recheckAgyAuthBtn") || el.storyContainer.querySelector(".notice .btn-xs.solid");
-        if (target) setTimeout(() => target.focus({ preventScroll: true }), 60);
-      } else if (step === "phone") {
-        openConnectPanel();
-      } else {
-        setTimeout(() => el.icInput.focus(), 60);
-      }
-    }));
-  }
+}
+
+/* 三步上手的按钮用事件委托：状态轮询会重绘这一块，逐个绑定会在重绘后失效 */
+function setupHomeSteps() {
+  const box = document.getElementById("homeSteps");
+  if (!box) return;
+  box.addEventListener("click", (event) => {
+    const b = event.target.closest("[data-home-step]");
+    if (!b) return;
+    const step = b.getAttribute("data-home-step");
+    hideOverlay(el.homeOverlayBackdrop);
+    if (step === "agy") {
+      el.storyViewport.scrollTop = 0;
+      const target = document.getElementById("recheckAgyAuthBtn") || el.storyContainer.querySelector(".notice .btn-xs.solid");
+      if (target) setTimeout(() => target.focus({ preventScroll: true }), 60);
+    } else if (step === "phone") {
+      openConnectPanel();
+    } else {
+      setTimeout(() => el.icInput.focus(), 60);
+    }
+  });
+}
+
+/* 只在内容真的变化时重绘，避免轮询打断键盘焦点 */
+function paintHomeSteps(box, data) {
+  const html = homeStepsHtml(data);
+  if (box.__gtHtml === html) return;
+  box.__gtHtml = html;
+  box.innerHTML = html;
 }
 
 /* 首页“三步上手”：agy 就绪 → 连接手机（可选）→ 写下第一步，状态实时读取 */
@@ -1758,13 +1788,9 @@ function noticeHtml(kind, icon, title, body, actions) {
 function renderStory(data) {
   appState.renderedFavEntries = [];
   const blocks = [];
-  const help = cliHelp({ ...data.server.agy, issue: agyProblemKind(data) }, data.server.isLocalAdmin);
-  if (help) {
-    blocks.push(help);
-    if (data.server.isLocalAdmin) {
-      blocks.push(`<div class="error-actions"><button class="btn-xs" id="recheckAgyAuthBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("agyRecheck"))}</button><span id="cliFeedback" role="status"></span></div>`);
-    }
-  }
+  const recheckHtml = `<button class="btn-xs" id="recheckAgyAuthBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("agyRecheck"))}</button><span class="cli-feedback" id="cliFeedback" role="status"></span>`;
+  const help = cliHelp({ ...data.server.agy, issue: agyProblemKind(data) }, data.server.isLocalAdmin, data.server.isLocalAdmin ? recheckHtml : "");
+  if (help) blocks.push(help);
 
   if (isRpChannel()) renderRpStream(data, blocks);
   else renderDirectChatStream(data, blocks);
@@ -1814,7 +1840,7 @@ function renderStory(data) {
       appState.data = json;
       renderHeader(json);
       renderStory(json);
-      showToast(cliHelp(json.server.agy, true) ? t("cliRetry") : json.message);
+      showToast(cliHelp(json.server.agy, true) ? t("cliRetry") : t("agyReady"));
     } catch (err) {
       feedback.textContent = err.message + " · " + t("cliNetwork");
     } finally {
@@ -2082,7 +2108,7 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   renderStory(json);
   if (el.homeOverlayBackdrop && !el.homeOverlayBackdrop.classList.contains("hidden")) {
     const steps = document.getElementById("homeSteps");
-    if (steps && json.server.isLocalAdmin) steps.innerHTML = homeStepsHtml(json);
+    if (steps && json.server.isLocalAdmin) paintHomeSteps(steps, json);
   }
   if (!_oc(el.turnJumpPanel, (_v182) => _v182.classList.contains("hidden"))) {
     renderTurnJumpPanel(json);
@@ -2224,23 +2250,23 @@ async function triggerArchive() {
 function showDiceResult(text, attachText = "") {
   if (!el.diceResultBox) return;
   const attachBtn = attachText
-    ? `<button class="btn-xs accent" id="attachDiceBtn" type="button">📎 填入行动框</button>`
+    ? `<button class="btn-xs accent" id="attachDiceBtn" type="button">${svgIcon("i-plus")}${escapeHtml(t("dtAttach"))}</button>`
     : "";
-  el.diceResultBox.innerHTML = `<span>🎲 ${escapeHtml(text)}</span>${attachBtn}`;
+  el.diceResultBox.innerHTML = `<span class="dice-result-text">${svgIcon("i-dice")}${escapeHtml(text)}</span>${attachBtn}`;
   el.diceResultBox.classList.remove("hidden");
   _oc(document.getElementById("attachDiceBtn"), (_v194) => _v194.addEventListener("click", () => {
     const cur = el.icInput.value.trim();
     el.icInput.value = cur ? `${cur}\n${attachText}` : attachText;
     autoResizeTextarea();
     el.icInput.focus();
-    showToast("已将真实骰点填入行动框");
+    showToast(t("dtAttached"));
   }));
 }
 
 async function runDice(expr) {
   try {
     const json = await apiPost("/api/roll", { expr, mode: "normal" });
-    showDiceResult(json.result, `[自由骰点] ${json.result}`);
+    showDiceResult(json.result, `[${t("dtFreeTag")}] ${json.result}`);
   } catch (err) {
     showToast(err.message);
   }
@@ -2252,7 +2278,7 @@ function renderDiceTray(data) {
   const sys = _oc(camp, (_v195) => _v195.rulesystem) || _oc(data.server, (_v196) => _v196.rulesystem) || "narrative";
   const pcObj = getActivePc(data);
   const fm = _oc(pcObj, (_v197) => _v197.frontmatter) || {};
-  const sig = `${sys}|${_oc(pcObj, (_v8) => _v8.key) || ""}|${_nn(fm.san, () => "")}|${_nn(fm.luck, () => "")}|${_nn(fm.hp, () => "")}|${JSON.stringify(fm.skills || {})}`;
+  const sig = `${appState.lang}|${sys}|${_oc(pcObj, (_v8) => _v8.key) || ""}|${_nn(fm.san, () => "")}|${_nn(fm.luck, () => "")}|${_nn(fm.hp, () => "")}|${JSON.stringify(fm.skills || {})}`;
   if (appState.lastDiceTraySig === sig) return;
   appState.lastDiceTraySig = sig;
 
@@ -2267,34 +2293,34 @@ function renderDiceTray(data) {
     const sanVal = Number(_nn(fm.san, () => 55));
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
-        <span class="trpg-label">CoC 技能检定:</span>
-        <select class="trpg-select" id="cocBpSelect" aria-label="奖惩骰">
-          <option value="0">正常 (1d100)</option>
-          <option value="1">+1 奖励骰</option>
-          <option value="2">+2 奖励骰</option>
-          <option value="-1">-1 惩罚骰</option>
-          <option value="-2">-2 惩罚骰</option>
+        <span class="trpg-label">${escapeHtml(t("dtCoc"))}</span>
+        <select class="trpg-select" id="cocBpSelect" aria-label="${escapeHtml(t("dtBp"))}">
+          <option value="0">${escapeHtml(t("dtBpNormal"))}</option>
+          <option value="1">${escapeHtml(tr("dtBonus", { n: 1 }))}</option>
+          <option value="2">${escapeHtml(tr("dtBonus", { n: 2 }))}</option>
+          <option value="-1">${escapeHtml(tr("dtPenalty", { n: 1 }))}</option>
+          <option value="-2">${escapeHtml(tr("dtPenalty", { n: 2 }))}</option>
         </select>
-        <button class="chip-btn" type="button" data-coc-skill="幸运" data-coc-target="${luckVal}">幸运(${luckVal})</button>
+        <button class="chip-btn" type="button" data-coc-skill="幸运" data-coc-target="${luckVal}">${escapeHtml(t("qsLuck"))}(${luckVal})</button>
         ${skills.slice(0, 7).map(([k, v]) => `<button class="chip-btn" type="button" data-coc-skill="${escapeHtml(k)}" data-coc-target="${Number(v) || 50}">${escapeHtml(k)}(${Number(v) || 50})</button>`).join("")}
       </div>
       <div class="trpg-row">
-        <input class="trpg-mini-input wide" id="cocCustomSkill" list="cocDefaultSkillList" type="text" value="侦查" placeholder="输入未点技能名(如 游泳/医学/说服)" />
+        <input class="trpg-mini-input wide" id="cocCustomSkill" list="cocDefaultSkillList" type="text" value="侦查" placeholder="${escapeHtml(t("dtSkillPh"))}" aria-label="${escapeHtml(t("dtSkill"))}" />
         <datalist id="cocDefaultSkillList">
           ${allKnownSkillNames.map((n) => `<option value="${escapeHtml(n)}"></option>`).join("")}
         </datalist>
-        <input class="trpg-mini-input" id="cocCustomTarget" type="number" value="${Number(_nn(_nn(pcSkillsObj["侦查"], () => defaultSkills["侦查"]), () => 25))}" min="0" max="100" title="目标成功率" />
-        <span class="trpg-label" id="cocSkillMatchHint" style="font-size:11px;">卡面值</span>
-        <button class="chip-btn accent" id="cocCustomRollBtn" type="button">检定 d100</button>
+        <input class="trpg-mini-input" id="cocCustomTarget" type="number" value="${Number(_nn(_nn(pcSkillsObj["侦查"], () => defaultSkills["侦查"]), () => 25))}" min="0" max="100" title="${escapeHtml(t("dtTarget"))}" aria-label="${escapeHtml(t("dtTarget"))}" />
+        <span class="trpg-label" id="cocSkillMatchHint" style="font-size:11px;">${escapeHtml(t("dtHintCard"))}</span>
+        <button class="chip-btn accent" id="cocCustomRollBtn" type="button">${escapeHtml(t("dtRollD100"))}</button>
       </div>
       <div class="trpg-row">
         <span class="trpg-label">SAN(${sanVal}):</span>
-        <input class="trpg-mini-input" id="sanSuccInput" type="text" value="0" title="成功损失" />
+        <input class="trpg-mini-input" id="sanSuccInput" type="text" value="0" title="${escapeHtml(t("dtSanSucc"))}" aria-label="${escapeHtml(t("dtSanSucc"))}" />
         <span class="trpg-label">/</span>
-        <input class="trpg-mini-input" id="sanFailInput" type="text" value="1d6" title="失败损失" />
-        <button class="chip-btn accent" id="cocSanBtn" type="button">🧠 SAN 检定</button>
-        <input class="trpg-mini-input" id="customDiceInput" type="text" value="1d6" placeholder="1d6" />
-        <button class="chip-btn" id="rollCustomBtn" type="button">掷骰</button>
+        <input class="trpg-mini-input" id="sanFailInput" type="text" value="1d6" title="${escapeHtml(t("dtSanFail"))}" aria-label="${escapeHtml(t("dtSanFail"))}" />
+        <button class="chip-btn accent" id="cocSanBtn" type="button">${svgIcon("i-eye")}${escapeHtml(t("dtSanCheck"))}</button>
+        <input class="trpg-mini-input" id="customDiceInput" type="text" value="1d6" placeholder="1d6" aria-label="${escapeHtml(t("dtExpr"))}" />
+        <button class="chip-btn" id="rollCustomBtn" type="button">${svgIcon("i-dice")}${escapeHtml(t("dtRoll"))}</button>
       </div>
     `;
 
@@ -2304,30 +2330,30 @@ function renderDiceTray(data) {
     const syncCustomSkillTarget = () => {
       const typed = String(_oc(customSkillEl, (_v198) => _v198.value) || "").trim();
       if (!typed) {
-        if (matchHintEl) matchHintEl.textContent = "自定义";
+        if (matchHintEl) matchHintEl.textContent = t("dtHintCustom");
         return;
       }
       if (Object.prototype.hasOwnProperty.call(pcSkillsObj, typed)) {
         if (customTargetEl) customTargetEl.value = String(Number(pcSkillsObj[typed]));
-        if (matchHintEl) matchHintEl.textContent = "调查员卡值";
+        if (matchHintEl) matchHintEl.textContent = t("dtHintCard");
         return;
       }
       if (typed === "幸运" || typed === "运气") {
         if (customTargetEl) customTargetEl.value = String(luckVal);
-        if (matchHintEl) matchHintEl.textContent = "调查员幸运";
+        if (matchHintEl) matchHintEl.textContent = t("dtHintLuck");
         return;
       }
       if (typed === "理智" || typed.toUpperCase() === "SAN") {
         if (customTargetEl) customTargetEl.value = String(sanVal);
-        if (matchHintEl) matchHintEl.textContent = "当前理智";
+        if (matchHintEl) matchHintEl.textContent = t("dtHintSan");
         return;
       }
       if (Object.prototype.hasOwnProperty.call(defaultSkills, typed)) {
         if (customTargetEl) customTargetEl.value = String(Number(defaultSkills[typed]));
-        if (matchHintEl) matchHintEl.textContent = "CoC 7版基础值";
+        if (matchHintEl) matchHintEl.textContent = t("dtHintBase");
         return;
       }
-      if (matchHintEl) matchHintEl.textContent = "手动值";
+      if (matchHintEl) matchHintEl.textContent = t("dtHintManual");
     };
     _oc(customSkillEl, (_v199) => _v199.addEventListener("input", syncCustomSkillTarget));
     syncCustomSkillTarget();
@@ -2351,9 +2377,9 @@ function renderDiceTray(data) {
       b.addEventListener("click", () => doCocSkill(b.dataset.cocSkill, Number(b.dataset.cocTarget)));
     });
     _oc(document.getElementById("cocCustomRollBtn"), (_v203) => _v203.addEventListener("click", () => {
-      const s = _oc(customSkillEl, (_v204) => _v204.value.trim()) || "技能";
-      const t = Number(_nn(_oc(customTargetEl, (_v205) => _v205.value), () => 50));
-      doCocSkill(s, t);
+      const skill = _oc(customSkillEl, (_v204) => _v204.value.trim()) || t("dtSkill");
+      const target = Number(_nn(_oc(customTargetEl, (_v205) => _v205.value), () => 50));
+      doCocSkill(skill, target);
     }));
     _oc(document.getElementById("cocSanBtn"), (_v206) => _v206.addEventListener("click", async () => {
       try {
@@ -2369,7 +2395,7 @@ function renderDiceTray(data) {
         appState.data = json;
         renderHeader(json);
         showDiceResult(json.result.summary, json.result.summary);
-        if (json.result.tempInsanity) showToast("⚠️ 触发临时性疯狂条件！");
+        if (json.result.tempInsanity) showToast(t("dtTempInsanity"));
       } catch (err) {
         showToast(err.message);
       }
@@ -2387,27 +2413,27 @@ function renderDiceTray(data) {
     const initMod = Number(_nn(_nn(fm.initiative_mod, () => fm.initiative), () => 2));
     el.diceTrayBody.innerHTML = `
       <div class="trpg-row">
-        <span class="trpg-label">5e 检定:</span>
-        <select class="trpg-select" id="dndModeSelect">
-          <option value="normal">正常 d20</option>
-          <option value="adv">优势 (取高)</option>
-          <option value="dis">劣势 (取低)</option>
+        <span class="trpg-label">${escapeHtml(t("dtDnd"))}</span>
+        <select class="trpg-select" id="dndModeSelect" aria-label="${escapeHtml(t("dtDnd"))}">
+          <option value="normal">${escapeHtml(t("dtDndNormal"))}</option>
+          <option value="adv">${escapeHtml(t("dtDndAdv"))}</option>
+          <option value="dis">${escapeHtml(t("dtDndDis"))}</option>
         </select>
-        <input class="trpg-mini-input" id="dndDcInput" type="number" placeholder="DC(可选)" />
-        <button class="chip-btn" type="button" data-dnd-label="先攻" data-dnd-mod="${initMod}">先攻(${initMod >= 0 ? "+" : ""}${initMod})</button>
+        <input class="trpg-mini-input" id="dndDcInput" type="number" placeholder="${escapeHtml(t("dtDc"))}" aria-label="${escapeHtml(t("dtDc"))}" />
+        <button class="chip-btn" type="button" data-dnd-label="${escapeHtml(t("dInit"))}" data-dnd-mod="${initMod}">${escapeHtml(t("dInit"))}(${initMod >= 0 ? "+" : ""}${initMod})</button>
         ${skills.slice(0, 6).map(([k, v]) => {
           const m = Number(v) || 0;
           return `<button class="chip-btn" type="button" data-dnd-label="${escapeHtml(k)}" data-dnd-mod="${m}">${escapeHtml(k)}(${m >= 0 ? "+" : ""}${m})</button>`;
         }).join("")}
       </div>
       <div class="trpg-row">
-        <input class="trpg-mini-input wide" id="dndCustomLabel" type="text" value="攻击检定" placeholder="项目" />
-        <input class="trpg-mini-input" id="dndCustomMod" type="number" value="5" />
-        <button class="chip-btn accent" id="dndCustomRollBtn" type="button">掷 d20</button>
-        <button class="chip-btn" id="dndShortRestBtn" type="button">⛺ 短休</button>
-        <button class="chip-btn" id="dndLongRestBtn" type="button">🛌 长休</button>
-        <input class="trpg-mini-input" id="customDiceInput" type="text" value="1d8+3" placeholder="伤害骰" />
-        <button class="chip-btn" id="rollCustomBtn" type="button">掷骰</button>
+        <input class="trpg-mini-input wide" id="dndCustomLabel" type="text" value="${escapeHtml(t("dtAttack"))}" placeholder="${escapeHtml(t("dtLabel"))}" aria-label="${escapeHtml(t("dtLabel"))}" />
+        <input class="trpg-mini-input" id="dndCustomMod" type="number" value="5" aria-label="${escapeHtml(t("dtMod"))}" title="${escapeHtml(t("dtMod"))}" />
+        <button class="chip-btn accent" id="dndCustomRollBtn" type="button">${escapeHtml(t("dtRollD20"))}</button>
+        <button class="chip-btn" id="dndShortRestBtn" type="button">${svgIcon("i-clock")}${escapeHtml(t("dtShortRest"))}</button>
+        <button class="chip-btn" id="dndLongRestBtn" type="button">${svgIcon("i-moon")}${escapeHtml(t("dtLongRest"))}</button>
+        <input class="trpg-mini-input" id="customDiceInput" type="text" value="1d8+3" placeholder="${escapeHtml(t("dtDamage"))}" aria-label="${escapeHtml(t("dtDamage"))}" />
+        <button class="chip-btn" id="rollCustomBtn" type="button">${svgIcon("i-dice")}${escapeHtml(t("dtRoll"))}</button>
       </div>
     `;
 
@@ -2426,7 +2452,7 @@ function renderDiceTray(data) {
       b.addEventListener("click", () => doDndRoll(b.dataset.dndLabel, Number(b.dataset.dndMod)));
     });
     _oc(document.getElementById("dndCustomRollBtn"), (_v215) => _v215.addEventListener("click", () => {
-      const label = _oc(document.getElementById("dndCustomLabel"), (_v216) => _v216.value.trim()) || "检定";
+      const label = _oc(document.getElementById("dndCustomLabel"), (_v216) => _v216.value.trim()) || t("dtCheck");
       const mod = Number(_oc(document.getElementById("dndCustomMod"), (_v217) => _v217.value) || 0);
       doDndRoll(label, mod);
     }));
@@ -2435,7 +2461,7 @@ function renderDiceTray(data) {
         const json = await apiPost("/api/trpg/rest", { campaignId: _oc(camp, (_v218) => _v218.id), pcKey: _oc(pcObj, (_v219) => _v219.key), restType });
         appState.data = json;
         renderHeader(json);
-        showDiceResult(json.message, `[${restType === "long" ? "长休" : "短休"}] ${json.message}`);
+        showDiceResult(json.message, `[${t(restType === "long" ? "dtLongRest" : "dtShortRest")}] ${json.message}`);
         showToast(json.message);
       } catch (err) {
         showToast(err.message);
@@ -2455,8 +2481,8 @@ function renderDiceTray(data) {
       <button class="chip-btn" type="button" data-dice="1d20">1d20</button>
       <button class="chip-btn" type="button" data-dice="1d100">1d100</button>
       <button class="chip-btn" type="button" data-dice="2d6">2d6</button>
-      <input class="dice-input" id="customDiceInput" type="text" value="1d20+3" placeholder="1d20+3" aria-label="自定义骰子表达式" />
-      <button class="chip-btn accent" id="rollCustomBtn" type="button">掷骰</button>
+      <input class="dice-input" id="customDiceInput" type="text" value="1d20+3" placeholder="1d20+3" aria-label="${escapeHtml(t("dtExpr"))}" />
+      <button class="chip-btn accent" id="rollCustomBtn" type="button">${svgIcon("i-dice")}${escapeHtml(t("dtRoll"))}</button>
     </div>
   `;
   el.diceTrayBody.querySelectorAll("[data-dice]").forEach((btn) => {
@@ -2813,6 +2839,7 @@ function bindEvents() {
     reuseText: (txt) => insertIntoInput(txt, true),
   });
   setupInputHistory(el.icInput, () => appState.activeChannel);
+  setupHomeSteps();
   setupGlobalShortcuts({ input: el.icInput, isBlocked: () => OVERLAYS.length > 0 || document.body.classList.contains("rail-open") });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Tab" || isDialogOpen()) return;
@@ -2909,13 +2936,14 @@ function startSyncBoot(attempt = 1) {
         return;
       }
       window.__gtBootDone = true;
-      const msg = _oc(err, (_v256) => _v256.name) === "AbortError" ? "请求超时（热点/局域网连接较慢）" : (_oc(err, (_v257) => _v257.message) || "连接失败");
+      const msg = _oc(err, (_v256) => _v256.name) === "AbortError" ? t("bootTimeout") : (_oc(err, (_v257) => _v257.message) || t("bootFailed"));
       el.storyContainer.innerHTML = `
-        <div class="error-banner">
-          <div>连接本地服务失败：${escapeHtml(msg)}</div>
+        <div class="error-banner" role="alert">
+          <div>${svgIcon("i-alert")}${escapeHtml(tr("bootFailTitle", { msg }))}</div>
+          <div class="notice-body">${escapeHtml(t("bootFailSub"))}</div>
           <div class="error-actions">
-            <button class="btn-xs accent" id="bootRetryBtn" type="button">🔄 立即重连</button>
-            <button class="btn-xs" id="bootReloadBtn" type="button">↻ 清理缓存刷新</button>
+            <button class="btn-xs solid" id="bootRetryBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("bootRetry"))}</button>
+            <button class="btn-xs" id="bootReloadBtn" type="button">${escapeHtml(t("bootReload"))}</button>
           </div>
         </div>
       `;
