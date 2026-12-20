@@ -205,9 +205,11 @@ async function resolvePackageRoot(extractedDir) {
 
 async function backupSmallConfigsBeforeUpdate(rootDir) {
   const backupBase = path.join(rootDir, ".backup-pre-update");
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const backupDir = path.join(backupBase, stamp);
-  await fsp.mkdir(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  await fsp.mkdir(backupBase, { recursive: true });
+  const backupDir = await fsp.mkdtemp(path.join(backupBase, stamp + "-"));
+  const manifest = path.join(rootDir, "tavern.manifest.json");
+  if (fs.existsSync(manifest)) await fsp.copyFile(manifest, path.join(backupDir, "tavern.manifest.json"));
 
   // Copy .web_*.json files + tavern.manifest.json + presets/ + modules/
   const webDir = path.join(rootDir, "web");
@@ -220,27 +222,29 @@ async function backupSmallConfigsBeforeUpdate(rootDir) {
       }
     }
   }
-  for (const sub of ["presets", "modules"]) {
-    const srcSub = path.join(rootDir, sub);
-    if (fs.existsSync(srcSub)) {
-      const dstSub = path.join(backupDir, sub);
-      await fsp.mkdir(dstSub, { recursive: true });
-      for (const ent of await fsp.readdir(srcSub, { withFileTypes: true })) {
-        if (ent.isFile()) {
-          await fsp.copyFile(path.join(srcSub, ent.name), path.join(dstSub, ent.name));
-        }
-      }
+  async function copyUserFiles(src, dst) {
+    if (!fs.existsSync(src) || !(await fsp.lstat(src)).isDirectory()) return;
+    await fsp.mkdir(dst, { recursive: true });
+    for (const ent of await fsp.readdir(src, { withFileTypes: true })) {
+      const from = path.join(src, ent.name);
+      const to = path.join(dst, ent.name);
+      if (ent.isDirectory()) await copyUserFiles(from, to);
+      else if (ent.isFile()) await fsp.copyFile(from, to);
     }
+  }
+  for (const sub of ["presets", "modules"]) {
+    await copyUserFiles(path.join(rootDir, sub), path.join(backupDir, sub));
   }
 
   // Prune backups older than latest 5
   try {
     const all = (await fsp.readdir(backupBase, { withFileTypes: true }))
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name)
+      .filter(d => d.isDirectory() && /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d{3}Z-[A-Za-z0-9]{6})?$/.test(d.name))
+      .map(d => d.name)
+      .filter(name => name !== path.basename(backupDir))
       .sort();
-    if (all.length > 5) {
-      for (const old of all.slice(0, all.length - 5)) {
+    if (all.length > 4) {
+      for (const old of all.slice(0, all.length - 4)) {
         await fsp.rm(path.join(backupBase, old), { recursive: true, force: true });
       }
     }
@@ -307,8 +311,14 @@ export async function applySafeUpdate({
         if (ent.isDirectory()) {
           await copyAppTree(s, d, rel);
         } else if (ent.isFile()) {
-          // For user-editable presets/modules: only add missing files OR update official built-in files safely (backup already holds user copy)
-          await fsp.copyFile(s, d);
+          // Both directories are editable in place. Add new items without replacing local content.
+          const editable = rel.startsWith("presets/") || rel.startsWith("modules/");
+          try {
+            await fsp.copyFile(s, d, editable ? fs.constants.COPYFILE_EXCL : 0);
+          } catch (error) {
+            if (editable && error.code === "EEXIST") continue;
+            throw error;
+          }
           updatedFilesCount += 1;
         }
       }

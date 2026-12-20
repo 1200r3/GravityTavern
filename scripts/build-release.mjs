@@ -6,6 +6,7 @@
  */
 
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -44,6 +45,13 @@ const ALLOW_FILES = [
   ".gitignore",
 ];
 
+// SHA-256 of reviewed release presets with LF endings. Update alongside intentional default edits.
+// A local toggle or same-name import must not silently become a release default.
+const RELEASE_PRESETS = new Map([
+  ["presets/default-anti-godmod.json", "091d7f2e3cf8279aec409277cdd20287dc89ca3b2e396c1c0334ae403ba1d57f"],
+  ["presets/coc-immersive-keeper.json", "6f15e6f4b6ceaa633de0e7e42177065bdd07d124c767f14c9a67e642ad188aab"],
+]);
+
 const FORBIDDEN_BASENAMES = new Set([
   ".web_session.json",
   ".web_campaigns.json",
@@ -74,7 +82,7 @@ async function copyFilteredDir(srcDir, dstDir, relBase = "") {
     if (ent.name.endsWith(".tmp") || ent.name.endsWith(".log")) continue;
     const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
     if (rel.startsWith("modules/") && rel !== "modules/.gitkeep") continue;
-    if (rel.startsWith("presets/") && !["presets/default-anti-godmod.json", "presets/coc-immersive-keeper.json"].includes(rel)) continue;
+    if (rel.startsWith("presets/") && !RELEASE_PRESETS.has(rel)) continue;
     if (ent.name === "node_modules" || ent.name.startsWith(".env") || ent.name.endsWith(".test.mjs")) continue;
     if (rel === "web/public/preview.html") continue;
 
@@ -124,6 +132,16 @@ export async function verifyCleanReleaseTree(releaseDir) {
       if (ent.isSymbolicLink() || /^\.env(?:\.|$)/i.test(ent.name) ||
           /^(?:node_modules|\.git|\.backup-pre-update)$/i.test(ent.name) ||
           (rel.startsWith("modules/") && rel !== "modules/.gitkeep")) leaks.push("Unexpected release entry: " + rel);
+      if (rel.startsWith("presets/")) {
+        const hash = ent.isFile() && createHash("sha256")
+          .update((await fsp.readFile(full, "utf8")).replace(/\r\n/g, "\n")).digest("hex");
+        if (!hash || hash !== RELEASE_PRESETS.get(rel)) {
+          leaks.push("Unreviewed or edited preset: " + rel + ". Build from a clean checkout.");
+        }
+      }
+      if (rel === "modules/.gitkeep" && (!ent.isFile() || (await fsp.readFile(full, "utf8")).trim())) {
+        leaks.push("Unexpected module placeholder content");
+      }
       if (FORBIDDEN_BASENAMES.has(ent.name) || ent.name.startsWith(".web_")) {
         leaks.push(`Forbidden state file leaked: ${rel}`);
       }
