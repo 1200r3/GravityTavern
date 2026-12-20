@@ -593,6 +593,19 @@ const DICT = {
     remoteConn: "当前设备已连入",
     toastModel: "已切换模型：{m}",
     toastSynced: "已同步最新档案",
+    toastModeTavern: "已切回：原生酒馆单次直出（最省额度）",
+    toastModeAgent: "已切到：Agent 工具模式（可联网/改复杂文件）",
+    toastLength: "篇幅已切为：{l}",
+    lengthEpicFull: "畅写长卷（2500~6000+ 字自由铺陈，不设上限）",
+    lengthRichFull: "细腻长文（1500~3500+ 字）",
+    lengthStandardFull: "适中紧凑（700~1200 字）",
+    favSaved: "已保存到精选",
+    favRemoved: "已移出精选",
+    toastCleared: "已清空对话",
+    stateLoadFailed: "读取状态失败",
+    tplCharPrompt: "帮我新建一个NPC人物卡：\n名字：\n身份与外貌：\n性格与说话习惯：\n核心秘密：",
+    tplWorldPrompt: "帮我新增/修改世界书设定：\n",
+    tplResetPrompt: "帮我把当前题材、世界观、主角与NPC档案、开局状态和序幕全部改写为：\n【目标题材】：",
     toastNeedInput: "请先输入内容",
     toastNetLost: "网络中断，输入已保留。再次发送会续用同一条，不会重复生成。",
     toastDuplicate: "这条消息已在处理中",
@@ -1234,6 +1247,19 @@ const DICT = {
     remoteConn: "This device is connected",
     toastModel: "Model: {m}",
     toastSynced: "Synced",
+    toastModeTavern: "Back to tavern mode: one direct reply per turn (uses the least quota)",
+    toastModeAgent: "Switched to Agent tool mode (can go online and edit complex files)",
+    toastLength: "Length: {l}",
+    lengthEpicFull: "Epic (2,500–6,000+ characters, no upper limit)",
+    lengthRichFull: "Rich (1,500–3,500+ characters)",
+    lengthStandardFull: "Concise (700–1,200 characters)",
+    favSaved: "Saved to bookmarks",
+    favRemoved: "Removed from bookmarks",
+    toastCleared: "Chat cleared",
+    stateLoadFailed: "Couldn’t load the current state",
+    tplCharPrompt: "Create an NPC card for me:\nName:\nRole and appearance:\nPersonality and way of speaking:\nCore secret:",
+    tplWorldPrompt: "Add or update lore for me:\n",
+    tplResetPrompt: "Rewrite the current genre, setting, protagonist and NPC files, opening state and prologue as:\n[Target genre]:",
     toastNeedInput: "Type something first",
     toastNetLost: "Connection lost — your text is kept. Sending again reuses the same message, no duplicates.",
     toastDuplicate: "Already being processed",
@@ -1875,6 +1901,19 @@ const DICT = {
     remoteConn: "このデバイスは接続済み",
     toastModel: "モデル：{m}",
     toastSynced: "同期しました",
+    toastModeTavern: "酒場モードに戻しました：1ターンに1回の直接生成（クォータ消費が最小）",
+    toastModeAgent: "エージェントツールモードに切り替えました（ネット検索や複雑なファイル編集が可能）",
+    toastLength: "長さ：{l}",
+    lengthEpicFull: "長編（2500〜6000字以上、上限なし）",
+    lengthRichFull: "じっくり（1500〜3500字以上）",
+    lengthStandardFull: "簡潔（700〜1200字）",
+    favSaved: "お気に入りに保存しました",
+    favRemoved: "お気に入りから外しました",
+    toastCleared: "会話を消去しました",
+    stateLoadFailed: "状態を読み込めませんでした",
+    tplCharPrompt: "NPCのキャラクターカードを作って：\n名前：\n立場と外見：\n性格と話し方：\n秘密：",
+    tplWorldPrompt: "世界設定を追加・修正して：\n",
+    tplResetPrompt: "現在のジャンル、世界観、主人公とNPCの資料、開始時の状態、プロローグをすべて次のように書き換えて：\n【目標ジャンル】：",
     toastNeedInput: "先に内容を入力してください",
     toastNetLost: "接続が切れました。入力は保持されています。再送信しても重複生成されません。",
     toastDuplicate: "このメッセージは処理中です",
@@ -2006,6 +2045,17 @@ export function relTime(ms) {
   const h = Math.floor(min / 60);
   if (h < 24) return tr("hoursAgo", { n: h });
   return tr("daysAgo", { n: Math.floor(h / 24) });
+}
+
+// Turn labels are stored in Chinese ("第 3 轮", "对话 #2") because bookmarks and archives match on them.
+// Translate them only when showing them.
+export function displayTurnLabel(label) {
+  const s = String(label || "").trim();
+  let m = /^(?:###\s*)?第\s*(\d+)\s*轮$/.exec(s);
+  if (m) return tr("turnN", { n: Number(m[1]) });
+  m = /^对话\s*#(\d+)$/.exec(s);
+  if (m) return tr("chatTurnLabel", { n: Number(m[1]) });
+  return s;
 }
 
 export function applyStaticI18n(lang) {

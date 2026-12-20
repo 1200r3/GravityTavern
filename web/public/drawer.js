@@ -1,4 +1,4 @@
-import { _oc, _nn, t, tr, relTime, getLang } from "/i18n.js?v=4.8";
+import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel } from "/i18n.js?v=4.8";
 import { uiConfirm, uiPrompt } from "/ux.js?v=4.8";
 
 /* CLI 排查卡片：首页与控制台共用。错误码只放进“复制给 Agent”的文字里，标题只写人能看懂的话；
@@ -1715,7 +1715,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         return `
           <div class="info-block">
             <div class="info-head">
-              <h3>${svgIcon("i-scroll")}${escapeHtml(turn.turnLabel)}</h3>
+              <h3>${svgIcon("i-scroll")}${escapeHtml(displayTurnLabel(turn.turnLabel))}</h3>
               <button class="fav-btn ${bm ? "active" : ""}" type="button" data-arch-fav="${idx}">
                 ${svgIcon("i-star")}${bm ? escapeHtml(tr("dBookmarked", { cat: bm.category })) : escapeHtml(t("dBookmarkThis"))}
               </button>
@@ -1856,7 +1856,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       return `
         <div class="info-block active-card">
           <div class="info-head">
-            <h3>${svgIcon("i-star")}${escapeHtml(b.turnLabel)}</h3>
+            <h3>${svgIcon("i-star")}${escapeHtml(displayTurnLabel(b.turnLabel))}</h3>
             <span class="module-tag">${escapeHtml(b.category)}</span>
           </div>
           <div class="info-sub">${escapeHtml(b.campaignTitle || t("defaultCampaign"))} · ${escapeHtml(t("dSource"))}${escapeHtml(b.sourceFile || "active_session.md")}</div>

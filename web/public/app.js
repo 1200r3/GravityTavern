@@ -1,5 +1,5 @@
 import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText } from "/drawer.js?v=4.8";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, _oc, _nn } from "/i18n.js?v=4.8";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, _oc, _nn } from "/i18n.js?v=4.8";
 import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.8";
 
 // Numbers from character files may be missing or malformed; fall back instead of showing NaN.
@@ -147,11 +147,19 @@ const appState = {
 
 let scrollLatest = null;
 
+// Long messages (snapshot or write errors) need more than 2.5 s to read: about 140 ms per CJK
+// character and 55 ms per other character, kept between 2.5 s and 9 s.
+function toastDuration(msg) {
+  const text = String(msg || "");
+  const cjk = (text.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length;
+  return Math.min(9000, Math.max(2500, cjk * 140 + (text.length - cjk) * 55));
+}
+
 function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.remove("hidden");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.toast.classList.add("hidden"), 2500);
+  showToast._t = setTimeout(() => el.toast.classList.add("hidden"), toastDuration(msg));
 }
 
 async function apiPost(url, payload) {
@@ -1451,7 +1459,7 @@ function openBookmarkModal(ctx) {
   };
 
   el.bmModalTitle.textContent = ctx.id ? t("bmEditTitle") : t("bmAddTitle");
-  el.bmModalMeta.textContent = `${ctx.campaignTitle || t("bmDefaultCampaign")} · ${ctx.turnLabel || t("bmDefaultLabel")}`;
+  el.bmModalMeta.textContent = `${ctx.campaignTitle || t("bmDefaultCampaign")} · ${displayTurnLabel(ctx.turnLabel) || t("bmDefaultLabel")}`;
   el.bmNewCatInput.value = "";
   el.bmNoteInput.value = ctx.note || "";
   el.deleteBmModalBtn.classList.toggle("hidden", !ctx.id);
@@ -1583,7 +1591,7 @@ function renderDirectChatStream(data, blocks) {
             {
               id: _oc(existingBm, (_v108) => _v108.id) || null,
               campaignId: _oc(thread, (_v109) => _v109.id) || "chat:default",
-              campaignTitle: _oc(thread, (_v110) => _v110.title) || "直接对话",
+              campaignTitle: _oc(thread, (_v110) => _v110.title) || t("directChatTitle"),
               turnLabel,
               sourceFile: "direct_chat",
               playerText: prevUserMsg,
@@ -1642,7 +1650,7 @@ function renderRpStream(data, blocks) {
   const turn = _nn(_nn(dmFm.turn, () => _oc(data.currentState, (_v121) => _oc(_v121.frontmatter, (_v122) => _v122.turn))), () => 0);
   const camp = getActiveCampaign(data);
   const campId = _oc(camp, (_v123) => _v123.id) || "rp:default";
-  const campTitle = _oc(camp, (_v124) => _v124.title) || "默认跑团";
+  const campTitle = _oc(camp, (_v124) => _v124.title) || t("defaultCampaign");
 
   const greetCtx = turn === 0 ? getGreetingCtx(data) : null;
   if (greetCtx) {
@@ -1729,7 +1737,7 @@ function renderRpStream(data, blocks) {
     }
 
     if (blocks.length === 0) {
-      blocks.push(renderMessageCard({ role: "prologue", label: "序幕", text: "故事即将开始，写下你的第一轮行动吧。" }));
+      blocks.push(renderMessageCard({ role: "prologue", label: "序幕", text: t("storyStart") }));
     }
   } else {
     if (turn === 0) {
@@ -2076,7 +2084,7 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
     location.replace("/");
     return;
   }
-  if (!json.ok) throw new Error(json.error || "读取状态失败");
+  if (!json.ok) throw new Error(json.error || t("stateLoadFailed"));
 
   if (json.unchanged) {
     if (_oc(json.server, (_v177) => _v177.isRunning) && !appState.pollTimer) {
@@ -2662,7 +2670,7 @@ function bindEvents() {
       const json = await apiPost("/api/mode", { executionMode: next });
       appState.data = json;
       renderComposerMode(json);
-      showToast(next === "tavern" ? "已切回：原生酒馆单次直出（最省额度）" : "已切到：Agent 工具模式（可联网/改复杂文件）");
+      showToast(t(next === "tavern" ? "toastModeTavern" : "toastModeAgent"));
     } catch (err) {
       showToast(err.message);
     }
@@ -2676,12 +2684,8 @@ function bindEvents() {
       const json = await apiPost("/api/mode", { lengthMode: next });
       appState.data = json;
       renderComposerMode(json);
-      const label = {
-        epic: "畅写长卷（2500~6000+ 字自由铺陈，不设上限）",
-        rich: "细腻长文（1500~3500+ 字）",
-        standard: "适中紧凑（700~1200 字）",
-      }[next];
-      showToast(`篇幅已切为：${label}`);
+      const label = t({ epic: "lengthEpicFull", rich: "lengthRichFull", standard: "lengthStandardFull" }[next] || "lengthStandardFull");
+      showToast(tr("toastLength", { l: label }));
     } catch (err) {
       showToast(err.message);
     }
@@ -2737,7 +2741,7 @@ function bindEvents() {
       if (!el.sheetBackdrop.classList.contains("hidden")) {
         drawer.render(appState.activeTab);
       }
-      showToast(json.message || "已保存到精选");
+      showToast(t("favSaved"));
     } catch (err) {
       showToast(err.message);
     }
@@ -2755,7 +2759,7 @@ function bindEvents() {
       if (!el.sheetBackdrop.classList.contains("hidden")) {
         drawer.render(appState.activeTab);
       }
-      showToast(json.message || "已移出精选");
+      showToast(t("favRemoved"));
     } catch (err) {
       showToast(err.message);
     }
@@ -2778,21 +2782,21 @@ function bindEvents() {
 
   el.refreshBtn.addEventListener("click", async () => {
     await refreshState(false);
-    showToast("已同步最新档案");
+    showToast(t("toastSynced"));
   });
 
   el.tplCharBtn.addEventListener("click", () => {
-    el.icInput.value = "帮我新建一个NPC人物卡：\n名字：\n身份与外貌：\n性格与说话习惯：\n核心秘密：";
+    el.icInput.value = t("tplCharPrompt");
     autoResizeTextarea();
     el.icInput.focus();
   });
   el.tplWorldBtn.addEventListener("click", () => {
-    el.icInput.value = "帮我新增/修改世界书设定：\n";
+    el.icInput.value = t("tplWorldPrompt");
     autoResizeTextarea();
     el.icInput.focus();
   });
   el.tplResetBtn.addEventListener("click", () => {
-    el.icInput.value = "帮我把当前题材、世界观、主角与NPC档案、开局状态和序幕全部改写为：\n【目标题材】：";
+    el.icInput.value = t("tplResetPrompt");
     autoResizeTextarea();
     el.icInput.focus();
   });
@@ -2802,7 +2806,7 @@ function bindEvents() {
       appState.data = json;
       renderHeader(json);
       renderStory(json);
-      showToast(json.message || "已清空");
+      showToast(t("toastCleared"));
     } catch (err) {
       showToast(err.message);
     }
