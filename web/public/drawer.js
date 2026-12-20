@@ -1,5 +1,5 @@
-import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel } from "/i18n.js?v=4.8";
-import { uiConfirm, uiPrompt } from "/ux.js?v=4.8";
+import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel, displayCategory } from "/i18n.js?v=4.9";
+import { uiConfirm, uiPrompt } from "/ux.js?v=4.9";
 
 /* CLI 排查卡片：首页与控制台共用。错误码只放进“复制给 Agent”的文字里，标题只写人能看懂的话；
    每条命令旁边有一键复制；actions 是调用方追加的按钮（如重新检测），放在卡片内部 */
@@ -1725,7 +1725,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
             <div class="info-head">
               <h3>${svgIcon("i-scroll")}${escapeHtml(displayTurnLabel(turn.turnLabel))}</h3>
               <button class="fav-btn ${bm ? "active" : ""}" type="button" data-arch-fav="${idx}">
-                ${svgIcon("i-star")}${bm ? escapeHtml(tr("dBookmarked", { cat: bm.category })) : escapeHtml(t("dBookmarkThis"))}
+                ${svgIcon("i-star")}${bm ? escapeHtml(tr("dBookmarked", { cat: displayCategory(bm.category) })) : escapeHtml(t("dBookmarkThis"))}
               </button>
             </div>
             ${turn.playerText ? `<div class="archive-player-box"><strong>${escapeHtml(t("dYou"))}</strong>${escapeHtml(turn.playerText)}</div>` : ""}
@@ -1829,7 +1829,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const catChipsHtml = `
       <div class="check-grid" style="margin-bottom:8px;">
         <button class="cat-pill ${bv.category === "ALL" ? "active" : ""}" type="button" data-bm-filter="ALL">${escapeHtml(tr("dAllCount", { n: counts.ALL }))}</button>
-        ${categories.map((c) => `<button class="cat-pill ${bv.category === c ? "active" : ""}" type="button" data-bm-filter="${escapeHtml(c)}">${escapeHtml(c)} (${counts[c] || 0})</button>`).join("")}
+        ${categories.map((c) => `<button class="cat-pill ${bv.category === c ? "active" : ""}" type="button" data-bm-filter="${escapeHtml(c)}">${escapeHtml(displayCategory(c))} (${counts[c] || 0})</button>`).join("")}
       </div>
     `;
 
@@ -1844,7 +1844,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
             ${categories.map((c) => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;">
-                <span>${svgIcon("i-folder")}${escapeHtml(tr("dCatCount", { c, n: counts[c] || 0 }))}</span>
+                <span>${svgIcon("i-folder")}${escapeHtml(tr("dCatCount", { c: displayCategory(c), n: counts[c] || 0 }))}</span>
                 <div style="display:flex;gap:5px;">
                   <button class="btn-xs" data-rename-cat="${escapeHtml(c)}" type="button">${escapeHtml(t("dRenameShort"))}</button>
                   ${categories.length > 1 ? `<button class="btn-xs danger" data-del-cat="${escapeHtml(c)}" type="button">${escapeHtml(t("deleteOk"))}</button>` : ""}
@@ -1865,7 +1865,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         <div class="info-block active-card">
           <div class="info-head">
             <h3>${svgIcon("i-star")}${escapeHtml(displayTurnLabel(b.turnLabel))}</h3>
-            <span class="module-tag">${escapeHtml(b.category)}</span>
+            <span class="module-tag">${escapeHtml(displayCategory(b.category))}</span>
           </div>
           <div class="info-sub">${escapeHtml(b.campaignTitle || t("defaultCampaign"))} · ${escapeHtml(t("dSource"))}${escapeHtml(b.sourceFile || "active_session.md")}</div>
           ${b.note ? `<div class="bm-note-bar">${svgIcon("i-pin")}${escapeHtml(b.note)}</div>` : ""}
@@ -1923,8 +1923,9 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       btn.addEventListener("click", async () => {
         try {
           const oldName = btn.dataset.renameCat;
-          const nextName = await uiPrompt({ title: t("renameCatTitle"), value: oldName, okText: t("dlgSave") });
-          if (!nextName || !nextName.trim() || nextName.trim() === oldName) return;
+          const shownName = displayCategory(oldName);
+          const nextName = await uiPrompt({ title: t("renameCatTitle"), value: shownName, okText: t("dlgSave") });
+          if (!nextName || !nextName.trim() || nextName.trim() === oldName || nextName.trim() === shownName) return;
           const json = await apiPost("/api/bookmarks/categories", { action: "rename", name: oldName, newName: nextName.trim() });
           if (bv.category === oldName) bv.category = nextName.trim();
           onStateUpdate(json, null, false);
@@ -1941,7 +1942,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           const json = await apiPost("/api/bookmarks/categories", { action: "delete", name });
           if (bv.category === name) bv.category = "ALL";
           onStateUpdate(json, null, false);
-          showToast(actionToast(json, "msgCatDeleted", { name }));
+          showToast(actionToast(json, "msgCatDeleted", { name: displayCategory(name) }));
         } catch (err) {
           showToast(err.message);
         }

@@ -768,6 +768,9 @@ body.kb-open .composer-wrap { padding-bottom: 8px; }
 .seg button .icon { width: 16px; height: 16px; }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--bg-elevated); color: var(--accent); box-shadow: var(--shadow-sm); }
+/* Six languages: native names in a 3 x 2 grid so the row never overflows the settings panel. */
+.seg-lang { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg-lang button { padding: 0 4px; }
 .pop-item {
   display: flex; align-items: center; gap: 10px; width: 100%;
   min-height: 44px; margin-top: 6px; padding: 0 10px;

@@ -1,6 +1,6 @@
-import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.8";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, _oc, _nn } from "/i18n.js?v=4.8";
-import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.8";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.9";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, displayCategory, _oc, _nn } from "/i18n.js?v=4.9";
+import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.9";
 
 // Numbers from character files may be missing or malformed; fall back instead of showing NaN.
 function finiteOr(value, fallback) {
@@ -1314,7 +1314,7 @@ function renderHeader(data) {
 
   const turn = _nn(_nn(dmFm.turn, () => fm.turn), () => 0);
   const location = fm.location || dmFm.location || "";
-  const day = fm.day ? (appState.lang === "zh-CN" ? `第 ${fm.day} 天` : appState.lang === "ja" ? `${fm.day}日目` : `Day ${fm.day}`) : "";
+  const day = fm.day ? tr("dayN", { n: fm.day }) : "";
   const time = fm.time || "";
   const weather = fm.weather || "";
   const camp = getActiveCampaign(data);
@@ -1467,7 +1467,7 @@ function openBookmarkModal(ctx) {
   const renderModalChips = () => {
     const curCat = _oc(appState.bmModalCtx, (_v96) => _v96.selectedCategory) || cats[0];
     el.bmCatChips.innerHTML = cats
-      .map((c) => `<button class="cat-pill ${curCat === c ? "active" : ""}" type="button" data-bm-pick-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`)
+      .map((c) => `<button class="cat-pill ${curCat === c ? "active" : ""}" type="button" data-bm-pick-cat="${escapeHtml(c)}">${escapeHtml(displayCategory(c))}</button>`)
       .join("");
     el.bmCatChips.querySelectorAll("[data-bm-pick-cat]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -1481,16 +1481,23 @@ function openBookmarkModal(ctx) {
   showOverlay(el.bmModalBackdrop);
 }
 
+function firstGlyph(text) {
+  return Array.from(String(text || "").trim())[0] || "";
+}
+
 function resolveSpeakerAvatar(data, role, label) {
-  if (role === "player") return { text: "你", avatar: "" };
-  if (role === "prologue") return { text: "序", avatar: "" };
-  const cleanLabel = String(label || "").replace(/^🎭\s*/, "").replace(/^🐱\s*/, "").trim();
+  if (role === "player") return { text: t("avatarYou"), avatar: "" };
+  if (role === "prologue") return { text: t("avatarPrologue"), avatar: "" };
+  const rawLabel = String(label || "");
+  const cleanLabel = rawLabel.replace(/^🎭\s*/, "").replace(/^🐱\s*/, "").trim();
   const npcs = _oc(data, (_v97) => _oc(_v97.characters, (_v98) => _v98.npcs)) || [];
   const matched = npcs.find((n) => cleanLabel && (_oc(n.frontmatter, (_v99) => _v99.name) === cleanLabel || cleanLabel.includes(_oc(n.frontmatter, (_v100) => _v100.name) || "___")));
   if (_oc(matched, (_v101) => _oc(_v101.frontmatter, (_v102) => _v102.avatar))) {
-    return { text: cleanLabel.slice(0, 1) || "D", avatar: matched.frontmatter.avatar };
+    return { text: firstGlyph(cleanLabel) || "D", avatar: matched.frontmatter.avatar };
   }
-  return { text: _oc(label, (_v103) => _v103.includes("基米")) ? "🐱" : (cleanLabel.slice(0, 1) || "D"), avatar: "" };
+  // The helper's name differs by language, so it is recognised by its 🐱 prefix.
+  const isHelper = /^🐱/.test(rawLabel) || rawLabel.indexOf("基米") >= 0;
+  return { text: isHelper ? "🐱" : (firstGlyph(cleanLabel) || "D"), avatar: "" };
 }
 
 function displayLabel(item) {
@@ -1503,7 +1510,7 @@ function displayLabel(item) {
 function renderMessageCard(item, extraMeta = "", favCtx = null, footerHtml = "") {
   const turnAttr = Number.isFinite(item.turnNum) ? ` data-turn-num="${item.turnNum}"` : "";
   if (item.role === "divider") {
-    return `<div class="turn-divider"${turnAttr}><span>${escapeHtml(item.label)}</span></div>`;
+    return `<div class="turn-divider"${turnAttr}><span>${escapeHtml(displayTurnLabel(item.label))}</span></div>`;
   }
   const av = resolveSpeakerAvatar(appState.data, item.role, item.label);
   const avatarHtml = av.avatar
@@ -1586,7 +1593,7 @@ function renderDirectChatStream(data, blocks) {
         const existingBm = findBookmarkForStream(data, _oc(thread, (_v107) => _v107.id) || "chat:default", turnLabel);
         blocks.push(
           renderMessageCard(
-            { role: "dm", label: "🐱 基米奈", text: m.text, filesChanged: m.filesChanged },
+            { role: "dm", label: "🐱 " + t("assistantName"), text: m.text, filesChanged: m.filesChanged },
             meta,
             {
               id: _oc(existingBm, (_v108) => _v108.id) || null,

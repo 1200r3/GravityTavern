@@ -2,7 +2,7 @@
  * In-app dialogs (native confirm and prompt are blocked inside IDE webviews),
  * card action menus, quick replies, scroll-to-latest and keyboard shortcuts.
  * Kept apart from app.js so later features can plug in here. Strict ES2018. */
-import { t } from "/i18n.js?v=4.8";
+import { t } from "/i18n.js?v=4.9";
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
