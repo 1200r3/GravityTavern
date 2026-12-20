@@ -79,6 +79,7 @@ const DICT = {
     homeOpen: "回到首页",
     setReading: "阅读",
     setFontSize: "正文字号",
+    paragraphStyle: "段落排版", bookLayout: "书籍", blockLayout: "段间留白",
     setLineHeight: "行距",
     lhTight: "紧凑",
     lhNormal: "标准",
@@ -759,6 +760,7 @@ const DICT = {
     homeOpen: "Home",
     setReading: "Reading",
     setFontSize: "Text size",
+    paragraphStyle: "Paragraphs", bookLayout: "Book", blockLayout: "Spaced",
     setLineHeight: "Line spacing",
     lhTight: "Tight",
     lhNormal: "Normal",
@@ -1374,7 +1376,7 @@ const DICT = {
     agyRemoteTitle: "The PC can't generate right now",
   },
   ja: {
-    appName: "引力酒場",
+    appName: "GravityTavern",
     loading: "ワークスペースを読み込み中…",
     loadingShort: "読み込み中…",
     tabSessions: "セッション",
@@ -1439,6 +1441,7 @@ const DICT = {
     homeOpen: "ホーム",
     setReading: "読みやすさ",
     setFontSize: "本文サイズ",
+    paragraphStyle: "段落", bookLayout: "書籍", blockLayout: "段落間隔あり",
     setLineHeight: "行間",
     lhTight: "狭め",
     lhNormal: "標準",
@@ -1464,7 +1467,7 @@ const DICT = {
     resetReading: "読みやすさ設定をリセット",
     modelSrcFallbackShort: "内蔵リスト",
     sheetLabel: "管理パネル",
-    homeTitle: "引力酒場",
+    homeTitle: "GravityTavern",
     homeSub: "公式 agy に直結 · リバースプロキシ不要 · スマホでスキャンして遊ぶ",
     homeBack: "戻る",
     homeContinue: "続きから",
@@ -2119,6 +2122,7 @@ const DICT = {
     homeOpen: "Accueil",
     setReading: "Lecture",
     setFontSize: "Taille du texte",
+    paragraphStyle: "Paragraphes", bookLayout: "Livre", blockLayout: "Espacés",
     setLineHeight: "Interligne",
     lhTight: "Serré",
     lhNormal: "Normal",
@@ -2799,6 +2803,7 @@ const DICT = {
     homeOpen: "Главная",
     setReading: "Чтение",
     setFontSize: "Размер текста",
+    paragraphStyle: "Абзацы", bookLayout: "Книга", blockLayout: "Интервал",
     setLineHeight: "Межстрочный интервал",
     lhTight: "Плотно",
     lhNormal: "Обычно",
@@ -3479,6 +3484,7 @@ const DICT = {
     homeOpen: "Start",
     setReading: "Lesen",
     setFontSize: "Textgröße",
+    paragraphStyle: "Absätze", bookLayout: "Buch", blockLayout: "Abstand",
     setLineHeight: "Zeilenabstand",
     lhTight: "Eng",
     lhNormal: "Normal",
@@ -4117,6 +4123,8 @@ export function detectDefaultLang() {
   if (currentLang) return currentLang;
   const saved = safeGet("rp_lang");
   if (saved && DICT[saved]) return saved;
+  const edition = typeof document !== "undefined" && document.documentElement.getAttribute("data-default-lang");
+  if (edition && DICT[edition]) return edition;
   const nav = String(navigator.language || "").toLowerCase();
   if (nav.indexOf("zh") === 0) return "zh-CN";
   const short = nav.slice(0, 2);

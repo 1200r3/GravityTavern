@@ -1,5 +1,5 @@
-import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel, displayCategory } from "/i18n.js?v=4.9";
-import { uiConfirm, uiPrompt } from "/ux.js?v=4.9";
+import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel, displayCategory } from "/i18n.js?v=4.1.0-book";
+import { uiConfirm, uiPrompt } from "/ux.js?v=4.1.0-book";
 
 /* CLI 排查卡片：首页与控制台共用。错误码只放进“复制给 Agent”的文字里，标题只写人能看懂的话；
    每条命令旁边有一键复制；actions 是调用方追加的按钮（如重新检测），放在卡片内部 */
@@ -185,7 +185,8 @@ export function renderMarkdown(md) {
     }
 
     flushList();
-    html.push(`<p>${formatInlineMarkdown(trimmed)}</p>`);
+    const opening = /^(?:\*\*|__)?[「『]/.test(trimmed) ? ' class="dialogue"' : "";
+    html.push("<p" + opening + ">" + formatInlineMarkdown(trimmed) + "</p>");
   }
 
   flushTable();

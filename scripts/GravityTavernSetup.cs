@@ -134,14 +134,16 @@ namespace GravityTavernSetup
                 {
                     // Existing installation: update ONLY app code via scripts/update.mjs while preserving all personal saves
                     string updaterScript = Path.Combine(extractDir, "scripts", "update.mjs");
-                    var updPsi = new ProcessStartInfo(nodeExe, "\"" + updaterScript + "\" --from \"" + extractDir + "\"")
+                    var updPsi = new ProcessStartInfo(nodeExe, "\"" + updaterScript + "\" --installed --from \"" + extractDir + "\"")
                     {
                         WorkingDirectory = installRoot,
                         UseShellExecute = false
                     };
                     using (var up = Process.Start(updPsi))
                     {
-                        if (up != null) up.WaitForExit();
+                        if (up == null) throw new Exception("Updater did not start.");
+                        up.WaitForExit();
+                        if (up.ExitCode != 0) throw new Exception("Update failed. Your previous files may need restoring.");
                     }
 
                     string desktopScript = Path.Combine(installRoot, "start-desktop.mjs");

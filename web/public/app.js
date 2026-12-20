@@ -1,6 +1,6 @@
-import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.9";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, displayCategory, _oc, _nn } from "/i18n.js?v=4.9";
-import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.9";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.1.0-book";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, displayCategory, _oc, _nn } from "/i18n.js?v=4.1.0-book";
+import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.1.0-book";
 
 // Numbers from character files may be missing or malformed; fall back instead of showing NaN.
 function finiteOr(value, fallback) {
@@ -247,7 +247,7 @@ function setViewMode(mode) {
 }
 
 /* ---------- DIY 阅读与背景（仅保存在本机浏览器） ---------- */
-const READING_DEFAULTS = { fontScale: 100, lh: "normal", font: "auto", measure: "normal", bg: "default", bgDim: 55 };
+const READING_DEFAULTS = { paragraph: "book", fontScale: 100, lh: "normal", font: "auto", measure: "normal", bg: "default", bgDim: 55 };
 let readingPrefs = (function loadReadingPrefs() {
   let saved = null;
   try { saved = JSON.parse(lsGet("rp_reading", "null")); } catch (err) { saved = null; }
@@ -261,6 +261,9 @@ function currentBgImage() {
 
 function applyReadingPrefs() {
   const p = readingPrefs;
+  const mode = p.paragraph === "block" ? "block" : "book";
+  document.documentElement.setAttribute("data-paragraph", mode);
+  markPressed("[data-set-paragraph]", "data-set-paragraph", mode);
   const root = document.documentElement;
   const scale = Math.min(140, Math.max(85, Number(p.fontScale) || 100));
   root.style.setProperty("--prose-scale", String(scale / 100));
@@ -2549,6 +2552,7 @@ function bindEvents() {
   }));
   document.querySelectorAll("[data-set-view]").forEach((b) => b.addEventListener("click", () => setViewMode(b.getAttribute("data-set-view"))));
   _oc(document.getElementById("fontScaleRange"), (r) => r.addEventListener("input", () => saveReadingPrefs({ fontScale: Number(r.value) || 100 })));
+  document.querySelectorAll("[data-set-paragraph]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ paragraph: b.getAttribute("data-set-paragraph") })));
   document.querySelectorAll("[data-set-lh]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ lh: b.getAttribute("data-set-lh") })));
   document.querySelectorAll("[data-set-font]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ font: b.getAttribute("data-set-font") })));
   document.querySelectorAll("[data-set-measure]").forEach((b) => b.addEventListener("click", () => saveReadingPrefs({ measure: b.getAttribute("data-set-measure") })));

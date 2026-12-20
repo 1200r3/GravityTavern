@@ -1143,3 +1143,16 @@ a.btn-xs, a.btn-sm { text-decoration: none; }
 .cli-help details p { user-select: text; -webkit-user-select: text; margin: 6px 0; font-size: 13px; color: var(--text-muted); }
 .notice-inline { display: flex; align-items: flex-start; gap: 6px; color: var(--accent); }
 .notice-inline .icon { flex: none; margin-top: 3px; }
+
+/* Book paragraphs affect only prose, never the stored Markdown or player input. */
+html[data-paragraph="book"] .story-card:not(.player-bubble) > p {
+  margin: 0; text-indent: 0; orphans: 2; widows: 2;
+  line-break: strict; word-break: normal; overflow-wrap: break-word;
+}
+html[data-paragraph="book"] .story-card:not(.player-bubble) > p + p { text-indent: 1.25em; }
+html[data-paragraph="book"]:lang(zh) .story-card:not(.player-bubble) > p { text-indent: 2em; text-align: justify; }
+html[data-paragraph="book"]:lang(ja) .story-card:not(.player-bubble) > p { text-indent: 1em; text-align: justify; }
+html[data-paragraph="book"]:lang(ja) .story-card:not(.player-bubble) > p.dialogue { text-indent: 0; }
+html[data-paragraph="book"]:lang(ja)[data-font="auto"] .story-card:not(.player-bubble) > p { font-family: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif; }
+html[data-paragraph="book"]:lang(en) .story-card:not(.player-bubble) > p { line-height: calc(1.65 * var(--lh-scale)); hyphens: auto; }
+html[data-paragraph="book"]:lang(en)[data-font="auto"] .story-card:not(.player-bubble) > p { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; }

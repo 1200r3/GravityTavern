@@ -9,7 +9,7 @@
   <title>引力酒馆 · GravityTavern</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-256.png" />
-  <link rel="stylesheet" href="/styles.css?v=4.9" />
+  <link rel="stylesheet" href="/styles.css?v=4.1.0-book" />
 </head>
 <body>
   <!-- 界面图标（内联 SVG，不依赖系统 emoji 字体） -->
@@ -268,6 +268,13 @@
         <button type="button" data-set-font="sans"><span data-i18n="fontSans">黑体</span></button>
       </div>
     </div>
+    <div class="set-row">
+      <span class="set-label" data-i18n="paragraphStyle">段落排版</span>
+      <div class="seg" role="group" data-i18n-aria="paragraphStyle" aria-label="段落排版">
+        <button type="button" data-set-paragraph="book"><span data-i18n="bookLayout">书籍</span></button>
+        <button type="button" data-set-paragraph="block"><span data-i18n="blockLayout">段间留白</span></button>
+      </div>
+    </div>
     <div class="set-row wide-only">
       <span class="set-label" data-i18n="setMeasure">阅读宽度</span>
       <div class="seg" role="group" data-i18n-aria="setMeasure" aria-label="阅读宽度">
@@ -401,7 +408,7 @@
       var L = (function () {
         var v = "";
         try { v = localStorage.getItem("rp_lang") || ""; } catch (e) { v = ""; }
-        v = v || String(navigator.language || "").toLowerCase();
+        v = v || document.documentElement.getAttribute("data-default-lang") || String(navigator.language || "").toLowerCase();
         return v.indexOf("ja") === 0 ? "ja" : v.indexOf("en") === 0 ? "en" : "zh";
       })();
       var M = {
@@ -427,6 +434,6 @@
       }, 15000);
     })();
   </script>
-  <script src="/app.js?v=4.9" type="module"></script>
+  <script src="/app.js?v=4.1.0-book" type="module"></script>
 </body>
 </html>

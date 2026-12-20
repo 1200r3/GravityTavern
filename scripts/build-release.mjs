@@ -5,6 +5,7 @@
  * chat history, and bookmarks so strangers install from clean starter templates.
  */
 
+import { stageEdition } from "./edition.mjs";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import fsp from "node:fs/promises";
@@ -171,7 +172,7 @@ export async function buildCleanRelease(outBaseDir = path.join(ROOT_DIR, "dist")
   const releaseDir = path.join(outBaseDir, "GravityTavern");
   const { version } = JSON.parse(await fsp.readFile(path.join(ROOT_DIR, "tavern.manifest.json"), "utf8"));
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid manifest version");
-  const zipPath = path.join(outBaseDir, "GravityTavern-v" + version.replace(/\.0$/, "") + "-zero-dep.zip");
+  const zipPath = path.join(outBaseDir, "GravityTavern-v" + version + "-zero-dep.zip");
   await fsp.rm(releaseDir, { recursive: true, force: true });
   await fsp.rm(zipPath, { force: true });
   await fsp.mkdir(releaseDir, { recursive: true });
@@ -192,6 +193,7 @@ export async function buildCleanRelease(outBaseDir = path.join(ROOT_DIR, "dist")
     }
   }
 
+  await stageEdition(releaseDir, process.env.GT_EDITION);
   await verifyCleanReleaseTree(releaseDir);
 
   let createdZip = null;

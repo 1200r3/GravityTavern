@@ -74,6 +74,7 @@ export async function readLocalManifest(rootDir = ROOT_DIR) {
   try {
     const raw = JSON.parse(await fsp.readFile(p, "utf8"));
     return {
+      defaultLanguage: raw.defaultLanguage || "",
       name: raw.name || "GravityTavern",
       displayName: raw.displayName || "引力酒馆 · GravityTavern",
       version: raw.version || "4.0.0",
@@ -125,7 +126,8 @@ export async function checkRemoteUpdate({ rootDir = ROOT_DIR, repo = "", branch 
     if (res.ok) {
       const rel = await res.json();
       const latestVersion = String(rel.tag_name || "").replace(/^v/i, "").trim();
-      const zipAsset = (rel.assets || []).find((a) => String(a.name || "").endsWith(".zip"));
+      const zips = (rel.assets || []).filter(a => a.name.endsWith(".zip"));
+      const zipAsset = (local.defaultLanguage && zips.find(a => a.name.endsWith("-" + local.defaultLanguage + ".zip"))) || zips.find(a => a.name.endsWith("-zero-dep.zip")) || zips[0];
       return {
         configured: true,
         githubRepo: targetRepo,
@@ -390,8 +392,10 @@ if (isMain) {
       .then((res) => console.log(JSON.stringify(res, null, 2)))
       .catch((err) => { console.error(err.message); process.exitCode = 1; });
   } else {
+    const target = process.argv.includes("--installed") ? process.cwd() : ROOT_DIR;
+    if (!fs.existsSync(path.join(target, "web", "server.mjs"))) throw new Error("Missing GravityTavern installation");
     applySafeUpdate({
-      rootDir: ROOT_DIR,
+      rootDir: target,
       fromPath: args.from,
       repo: args.repo,
       branch: args.branch,
