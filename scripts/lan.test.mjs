@@ -194,3 +194,115 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
   assert.equal((await send("/api/devices/revoke", { body: { id: grant.json.device.id } })).code, 200);
   assert.equal((await send("/api/state", mobile)).code, 401);
 });
+
+async function forkFixture(t) {
+  const dir = await scratch(t);
+  await writeFile(join(dir, "web/agy.mjs"), `
+    export const FALLBACK_MODELS = [];
+    export const resolveAgyBinary = () => null;
+    export const buildFallbackCapabilities = () => ({ available:false, bin:null });
+    export const detectAgyCapabilitiesAsync = buildFallbackCapabilities;
+    export const fetchAvailableModelsAsync = async () => [];
+    export const fetchUsageAsync = async () => [];
+    export function executeAgyWithRetry() { throw Error("unexpected generation"); }
+  `);
+  const load = file => import(pathToFileURL(join(dir, "web", file)));
+  const { createAppServer } = await load("server.mjs");
+  const { createTurnCheckpoint } = await load("workspace.mjs");
+  const server = createAppServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const base = "http://127.0.0.1:" + server.address().port + "/api/";
+  async function api(route, body) {
+    const response = await fetch(base + route, body ? {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    } : {});
+    return { status: response.status, data: await response.json() };
+  }
+  const campaign = join(dir, "sessions/campaigns/default");
+  for (const turn of [1, 3]) {
+    const md = "---\nturn: " + turn + "\n---\nStory " + turn;
+    for (const file of ["turns/dm_output.md", "state/current_state.md", "turns/player_input.md",
+      "sessions/logs/active_session.md", "sessions/summary.md"]) await writeFile(join(dir, file), md);
+    if (turn === 1) await createTurnCheckpoint(dir, campaign, turn);
+  }
+  return { api, dir, campaign };
+}
+
+for (const turn of [2, 4]) {
+  test("fork rejects missing or future turn " + turn + " without relabeling the current story", async t => {
+    const { api } = await forkFixture(t);
+    const before = (await api("state")).data;
+    const result = await api("sessions/fork", { targetTurn: turn });
+    assert.equal(result.status, 404);
+    const after = (await api("state")).data;
+    assert.deepEqual(after.campaigns, before.campaigns);
+    assert.equal(after.server.activeChannel, before.server.activeChannel);
+    assert.deepEqual(after.dmOutput, before.dmOutput);
+    assert.equal(after.summary, before.summary);
+  });
+}
+
+test("historical fork reads the exact snapshot, current fork keeps unsaved edits", async t => {
+  const { api } = await forkFixture(t);
+  const past = await api("sessions/fork", { targetTurn: 1 });
+  assert.equal(past.status, 200);
+  assert.equal(past.data.dmOutput.body, "Story 1");
+  assert.equal(past.data.session.conversationId, null);
+  assert.doesNotMatch(past.data.summary, /Story 3/);
+  const current = await api("sessions/fork", { sourceCampaignId: "rp:default", targetTurn: 3 });
+  assert.equal(current.status, 200);
+  assert.equal(current.data.dmOutput.body, "Story 3");
+  assert.equal(current.data.session.forkedFrom.turn, 3);
+});
+
+test("fork rejects a damaged checkpoint before touching live files", async t => {
+  const { api, campaign } = await forkFixture(t);
+  await rm(join(campaign, "checkpoints/turn-1/dm_output.md"));
+  const result = await api("sessions/fork", { targetTurn: 1 });
+  assert.equal(result.status, 404);
+  const after = (await api("state")).data;
+  assert.equal(after.dmOutput.body, "Story 3");
+  assert.equal(after.campaigns.length, 1);
+});
+
+test("fork rolls back live files and metadata if session publication fails", async t => {
+  const { api, dir } = await forkFixture(t);
+  await mkdir(join(dir, "web/.web_session.json"));
+  const result = await api("sessions/fork", { targetTurn: 1 });
+  assert.equal(result.status, 500);
+  const after = (await api("state")).data;
+  assert.equal(after.dmOutput.body, "Story 3");
+  assert.equal(after.campaigns.length, 1);
+  assert.equal(after.server.activeCampaignId, "rp:default");
+  assert.equal(JSON.parse(await readFile(join(dir, "web/.web_campaigns.json"), "utf8")).length, 1);
+  assert.deepEqual(await readdir(join(dir, "sessions/campaigns")), ["default"]);
+  assert.equal((await readdir(join(dir, "web"))).some(file => file.endsWith(".tmp")), false);
+});
+
+test("fork at the current turn uses the live edits over an older checkpoint", async t => {
+  const { api, dir, campaign } = await forkFixture(t);
+  const { createTurnCheckpoint } = await import(pathToFileURL(join(dir, "web/workspace.mjs")));
+  await createTurnCheckpoint(dir, campaign, 3);
+  await writeFile(join(dir, "turns/dm_output.md"), "---\nturn: 3\n---\nEdited result");
+  const result = await api("sessions/fork", { targetTurn: 3 });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.dmOutput.body, "Edited result");
+  const folder = join(dir, "sessions/campaigns", result.data.session.id.slice(3));
+  assert.equal(await readFile(join(folder, "summary.md"), "utf8"),
+    await readFile(join(folder, "checkpoints/turn-3/summary.md"), "utf8"));
+});
+
+test("overlapping forks preserve both original sources and their active channel", async t => {
+  const { api } = await forkFixture(t);
+  const results = await Promise.all([1, 3].map(targetTurn =>
+    api("sessions/fork", { sourceCampaignId: "rp:default", targetTurn })));
+  for (const [index, result] of results.entries()) {
+    assert.equal(result.status, 200);
+    assert.equal(result.data.dmOutput.body, "Story " + [1, 3][index]);
+    assert.equal(result.data.session.id, result.data.server.activeChannel);
+  }
+  const final = (await api("state")).data;
+  assert.equal(new Set(final.campaigns.map(c => c.id)).size, 3);
+  assert.equal(final.dmOutput.body, results.find(r => r.data.session.id === final.server.activeChannel).data.dmOutput.body);
+});
