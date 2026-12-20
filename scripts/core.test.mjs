@@ -208,3 +208,39 @@ test("pairing page stops on denial or expiry and supports explicit retry", async
     assert.deepEqual(redirects, ["/"]);
   }
 });
+
+test("updates preserve edited presets, nested modules, and independent backups", async t => {
+  const dir = await scratch(t);
+  const rootDir = join(dir, "installed");
+  const fromPath = join(dir, "incoming");
+  const names = ["presets/default-anti-godmod.json", "modules/campaign/episode.md"];
+  for (const base of [rootDir, fromPath]) {
+    for (const name of [...names, "web/server.mjs", "tavern.manifest.json"]) {
+      const file = join(base, name);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, JSON.stringify({ version: base === rootDir ? "local" : "new" }));
+    }
+  }
+  await writeFile(join(fromPath, "presets/new.json"), "{}");
+  const update = () => applySafeUpdate({ rootDir, fromPath, noShortcut: true });
+  const first = await update();
+  for (const name of names) {
+    const local = JSON.stringify({version:"local"});
+    assert.equal(await readFile(join(rootDir, name), "utf8"), local);
+    assert.equal(await readFile(join(first.backupDir, name), "utf8"), local);
+  }
+  assert.equal(await readFile(join(rootDir, "presets/new.json"), "utf8"), "{}");
+  assert.equal(JSON.parse(await readFile(join(first.backupDir, "tavern.manifest.json"), "utf8")).version, "local");
+  const second = await update();
+  assert.notEqual(first.backupDir, second.backupDir);
+  assert.equal(JSON.parse(await readFile(join(first.backupDir, "tavern.manifest.json"), "utf8")).version, "local");
+});
+
+test("release verification rejects custom files even under bundled preset names", async t => {
+  for (const name of ["presets/personal.json", "presets/default-anti-godmod.json", "modules/.gitkeep"]) {
+    const dir = await scratch(t);
+    await mkdir(dirname(join(dir, name)), { recursive: true });
+    await writeFile(join(dir, name), JSON.stringify({ systemPrompt: "synthetic private text" }));
+    await assert.rejects(verifyCleanReleaseTree(dir), /privacy check FAILED/);
+  }
+});
