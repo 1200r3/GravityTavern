@@ -1,92 +1,114 @@
 [English](./README.md) · [简体中文](./README.zh-CN.md) · [日本語](./README.ja.md)
 
-# GravityTavern
+# 🌌 GravityTavern (`引力酒馆`)
 
-> **Leave your computer on the desk. Pick up the story from bed with your phone and your existing Antigravity subscription.**
+> **Leave your PC on the desk, take your phone or tablet to bed.**  
+> **A native Antigravity (`agy`) subscription Markdown AI Tavern & TRPG workbench — no reverse proxy, no extra API bills, zero npm dependencies.**
 
-No phone app or separate API key required.
+![Version: v4.2.0](https://img.shields.io/badge/Release-v4.2.0-7c5cff.svg) ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg) ![Node.js >= 18](https://img.shields.io/badge/Node.js-%E2%89%A518-brightgreen.svg) ![Dependencies: Zero](https://img.shields.io/badge/Dependencies-0%20npm%20packages-orange.svg) ![Languages: 6](https://img.shields.io/badge/UI%20Languages-6-informational.svg)
 
-1. Launch GravityTavern. If agy is missing, choose to install the official CLI, configure an API or read locally. The CLI can reuse a valid sign-in.
-2. Connect your phone to the same local network or your computer’s hotspot. Scan the QR code and open the link in your browser.
-3. Match the pairing code and approve the phone in the computer terminal. On a personal device, remember the browser to return at the same address while access remains valid.
-
-Keep the computer awake, online and running GravityTavern. The screen can be off. If your dorm Wi-Fi blocks connections between devices, try a computer hotspot. Models and usage limits depend on your plan.
-
-On Windows, use the phone connection panel to prevent idle sleep for 1, 2 or 4 hours. The down arrow hides the app in the tray. Double-click to restore or right-click to quit. Leave the terminal running.
-
-## Play with an API and no CLI
-
-When agy is missing, select **Configure API** at startup. With agy already installed on Windows, stop the server and open `scripts/start-api.cmd` and enter the full Chat Completions URL (e.g. `https://example.com/v1/chat/completions`), model ID and key. Key input is masked and excluded from saves. Alternatively set `GT_ENGINE=api`, `GT_API_URL`, `GT_API_MODEL` and `GT_API_KEY` for the process, then run `node start-desktop.mjs` with Node.js 18+. Only loopback permits HTTP and an empty key.
-
-This mode returns complete text replies without agent tools. The provider receives prompts, relevant character data, lore and story context. Use a trusted service. API fees may apply. Quota exhaustion never switches engines automatically. Stop the server and launch normally to return to Antigravity.
+Want to play a few more turns before sleep without installing a phone app, setting up reverse proxies, or paying for separate API keys?  
+**GravityTavern** connects straight to your existing official **Antigravity (`agy`) CLI** subscription on your desktop and streams a clean, book-like reading & roleplay UI to your phone or tablet over LAN or hotspot.
 
 ---
 
-## 🤖 AI Agent Quickstart (Read This First!)
+## 🚀 30-Second Install (`v4.2.0`)
 
-> **If you are an AI coding assistant (Antigravity / Codex / Claude Code / Cursor) asked to install or run this repository for a user, execute these exact steps:**
+Every package below includes all **6 UI languages** (`简体中文 / English / 日本語 / Français / Русский / Deutsch`) and requires **Node.js 18+** (zero `npm install`).
 
-1. **Zero `npm install` needed** — Verify **Node.js >= 18** and inspect CLI readiness:
+| Default Startup Language | Windows One-Click Installer | Cross-Platform Portable ZIP |
+| --- | --- | --- |
+| Auto (Follow Browser) | [GravityTavern-Setup.exe](https://github.com/1200r3/GravityTavern/releases/download/v4.2.0/GravityTavern-Setup.exe) | [GravityTavern-v4.2.0-zero-dep.zip](https://github.com/1200r3/GravityTavern/releases/download/v4.2.0/GravityTavern-v4.2.0-zero-dep.zip) |
+| English | [GravityTavern-Setup-en.exe](https://github.com/1200r3/GravityTavern/releases/download/v4.2.0/GravityTavern-Setup-en.exe) | [GravityTavern-v4.2.0-zero-dep-en.zip](https://github.com/1200r3/GravityTavern/releases/download/v4.2.0/GravityTavern-v4.2.0-zero-dep-en.zip) |
+| 日本語 | [GravityTavern-Setup-ja.exe](https://github.com/1200r3/GravityTavern/releases/download/v4.2.0/GravityTavern-Setup-ja.exe) | [GravityTavern-v4.2.0-zero-dep-ja.zip](https://github.com/1200r3/GravityTavern/releases/download/v4.2.0/GravityTavern-v4.2.0-zero-dep-ja.zip) |
+
+- Checksums: [SHA256SUMS.txt](https://github.com/1200r3/GravityTavern/releases/download/v4.2.0/SHA256SUMS.txt) · All versions: [GitHub Releases](https://github.com/1200r3/GravityTavern/releases/latest)
+- **From source (macOS / Linux / Windows)**: Ensure **Node.js 18+** is installed (subscription mode uses official `agy`), then run `./scripts/install.sh` (macOS/Linux) or double-click `install.bat` (Windows).
+
+---
+
+## 🛏️ Play from Bed in 3 Steps
+
+No phone app, no cloud sync account, no API key setup needed:
+
+1. **Start GravityTavern on your PC**: It automatically reuses your valid official `agy` login. (If `agy` isn't installed yet, the startup screen lets you install the official CLI, configure a Chat Completions API, or browse locally.)
+2. **Scan from your phone or tablet**: Connect to the same Wi-Fi or your PC's mobile hotspot, scan the QR code, and open the page in any browser.
+3. **Verify & approve**: Match the 4-digit pairing code shown on both devices, then approve in the desktop window or terminal (for request `#1`: `y 1` remembers this browser, `o 1` allows this session only, `n 1` denies).
+
+> **Bedside tips**:
+> - Keep the computer powered on, online, and running GravityTavern — **you can turn off the monitor**.
+> - On **Windows**, open the **Connect Phone** panel (or right-click the tray icon) to **prevent idle sleep for 1, 2, or 4 hours**, and click the top-right down arrow to **minimize to the system tray** (double-click tray icon to restore; leave the launch terminal open; closing the lid or manual sleep will still pause connections).
+> - If dorm/campus Wi-Fi isolates devices, switch to your PC's built-in hotspot and switch network QR codes inside the panel.
+
+---
+
+## ✨ Core Highlights
+
+- **🪪 Native Official `agy` Subscription · No Reverse Proxy**: Connects directly to your authenticated local `agy CLI` — no grey reverse-proxy gateways, no token extraction, and no extra relay fees. One-call Tavern mode keeps quota usage lean, covering all **23 model + tier options** (`Gemini 4 Carbon / Neon / Hydrogen`, `Gemini Helium`, `Orchestrator`, and `Claude Opus / Sonnet 5.5`) with zero conflicting `--effort` crashes.
+- **🔀 Multi-Story Parallel Generation**: While Story A is generating a long chapter in the background, switch straight to Story B and keep playing. The sidebar tracks each story's live progress, unread replies, and independent retry state.
+- **📖 Book Typography, No Forced Scroll-Jump & Reconnect Receipts**: Streaming text and completed replies never hijack your scroll position — each story remembers where you were reading. If Wi-Fi blips, the UI shows reconnect status and verifies send receipts to reduce accidental duplicate sends.
+- **📱 Phone & Tablet Ready (Even Older WebViews)**: Built with ES2018-safe vanilla frontend JS, native HTTP Gzip compression, touch zoom guards, and dedicated phone / tablet / desktop responsive layouts — smooth on iPhones, Android phones, iPads, and older Android tablets.
+- **🛡️ Local-First Markdown Sovereignty & Clean Shell**: Every campaign, character sheet, lorebook, and archive lives as plain readable `.md` files on your drive (`sessions/`, `characters/`, `world/`), coexisting cleanly with SillyTavern and Obsidian. Ships as a **100% clean empty shell** with zero copyrighted modules or pre-baked characters.
+- **🎭 SillyTavern Compatible + Timeline Forking & Turn Jumper**: Zero-dependency importer for SillyTavern V1/V2/V3 PNG (`ccv3`/`chara`) & JSON cards, multi-greetings (`< 1/N >`), lorebooks, and presets (`imports/` preserves originals). Fork any turn into a parallel branch (`🌿`), jump to any turn via slider/number (`📍`), or perform lossless rollback/rewrite.
+- **🎲 True-Random CoC 7e & D&D 5e TRPG + 3 Skins + 6 Languages**: Built-in `crypto.randomInt` dice tray, compact `HP / SAN / MP` dock, CoC default skill auto-matcher, **Study Reading / Light Visual Novel / TRPG Dossier** skins (with synced native light/dark controls), and **6 languages** (`中文 / EN / 日本語 / FR / RU / DE`).
+- **⬆️ Save-Preserving Updater**: Run `update.bat` / `node scripts/update.mjs` or update from the Console to upgrade code while preserving your characters, worlds, saves, and editable presets/modules.
+
+---
+
+## 🤖 AI Agent Quickstart (For Antigravity / Codex / Claude Code / Cursor)
+
+> **If you are an AI coding assistant asked to install or manage GravityTavern for a user, follow these steps:**
+
+1. **Verify Node.js >= 18 & environment (zero `npm install`)**:
    ```bash
    node web/doctor.mjs --json
    ```
-2. **One-Click Clean Setup + Desktop Shortcut & Icon**:
+2. **Initialize clean workspace + Desktop shortcut & icon**:
    - **Windows (PowerShell)**:
      ```powershell
      powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -NoLaunch
      ```
-     If agy is missing, explain the subscription requirement and offer to install it, configure an API or allow local reading. With consent, run the installer with `-InstallAgy`. See [Agent setup](AGENT_INSTALL.md).
+     If `agy` is missing, explain the subscription requirement and offer to install it, configure an API, or allow local reading. With user consent, pass `-InstallAgy`. See [AGENT_INSTALL.md](./AGENT_INSTALL.md).
    - **macOS / Linux**:
      ```bash
      chmod +x start.sh scripts/install.sh && ./scripts/install.sh --no-launch
      ```
-   - `scripts/setup.mjs` initializes a **completely clean empty Markdown shell** (`templates/starter/`, zero copyrighted scripts or pre-baked characters), generates the custom `.ico`/`.svg` icons, and creates a Desktop launch shortcut (`引力酒馆 GravityTavern`).
-3. **Launch & Operate**:
-   - Start standalone desktop app window + LAN QR server: `node start-desktop.mjs`
-   - Or run server headless (`node web/server.mjs`) and open `http://localhost:3210` inside Antigravity's side browser pane.
-   - Follow [`.agents/skills/tavern-manager/SKILL.md`](./.agents/skills/tavern-manager/SKILL.md) to import SillyTavern `.png`/`.json` cards (`node scripts/import-card.mjs <file>`) or manage `.md` character sheets & lorebooks directly.
+3. **Launch & operate**:
+   - Start standalone desktop window + LAN QR server: `node start-desktop.mjs`
+   - Or run headless (`node web/server.mjs`) and open `http://localhost:3210` in your side browser pane.
+   - Follow [`.agents/skills/tavern-manager/SKILL.md`](./.agents/skills/tavern-manager/SKILL.md) to import SillyTavern `.png`/`.json` cards (`node scripts/import-card.mjs <file>`) or edit `.md` characters & lorebooks directly.
 
 ---
 
-## ✨ Why GravityTavern?
+## 🔌 Optional Fallback: Play with a Chat Completions API (No CLI)
 
-- **🛡️ No Reverse Proxy · Direct Official `agy` Subscription**: Connects straight to your local authenticated `agy CLI` subscription — **no grey reverse-proxy servers, no unofficial token extraction**, and **no extra API relay fees**. One-call Tavern mode minimizes quota usage; includes all 23 model+tier options (Gemini 4 Carbon / Neon / Hydrogen, Gemini Helium, Orchestrator + Claude Opus / Sonnet 5.5) with zero conflicting `--effort` crashes.
-- **📱 Phone & Tablet LAN / Hotspot QR Scan + Legacy Engine Ready**: High-contrast terminal QR & Web SVG QR let phones and tablets (including older iPadOS / Android WebViews via ES2018-safe frontend + gzip compression) scan and jump straight into adaptive desktop/tablet/mobile UI. Match the four-digit code before approving. For request #1, use `y 1` to remember this browser, `o 1` for this session or `n 1` to deny. Other browsers need separate approval.
-- **🛡️ Pure Markdown Creative Sovereignty (Coexists with SillyTavern & Obsidian)**: Every campaign, character, lorebook, and archive lives in plain local `.md` files on your own drive (`sessions/`, `characters/`, `world/`), keeping your story data safely preserved offline and immune to platform wipes or lock-in.
-- **🧹 Pure Clean Shell (Zero Pre-baked Lore or Licensed Modules)**: Ships with zero copyrighted scenarios, zero sample scripts, and zero author data — import your own SillyTavern V1/V2/V3 PNG (`ccv3`/`chara`) & JSON cards, lorebooks, and presets cleanly (`imports/` archives originals untouched).
-- **🌿 Timeline Branching (Fork Any Turn) & Slider Turn Jumper**: Scroll or scrub the slider / type any turn number (`📍 Jump`) to jump straight to that turn (even inside archived chapters), fork a parallel branch campaign from any turn (`🌿`), or perform lossless rollback/rewrite (`↺` / `🔄`).
-- **🎲 Built-In CoC 7e & D&D 5e Mechanics + 3 UI Skins**: Switch live between **Study Reading** (default clean serif), **Light Visual Novel**, and **TRPG Dossier** (`🌐 中 / EN / 日`), with compact `HP / SAN / MP` dock controls and true-random `crypto.randomInt` dice + CoC default skill auto-matcher.
-- **⬆️ Data-Safe One-Click Updater**: Run `update.bat` / `node scripts/update.mjs` or click update in the Console to upgrade app code while automatically backing up settings and keeping 100% of your characters, worlds, and saves intact.
+Don't have `agy` installed, or want to test another OpenAI-compatible endpoint?
 
----
-
-## 🚀 Human 30-Second Install
-
-- **Windows Standalone `.exe` (Recommended)**: Download **[`GravityTavern-Setup.exe`](https://github.com/1200r3/GravityTavern/releases/latest)** from GitHub Releases and double-click — it verifies Node.js, extracts cleanly, creates the **GravityTavern** Desktop icon, and opens the app window.
-- **From Source (Git / ZIP)**:
-  - Ensure **Node.js 18+** is installed. Only subscription generation requires **Antigravity CLI (`agy`)**.
-  - Double-click **`install.bat`** (Windows) or run **`./scripts/install.sh`** (macOS / Linux).
+- When `agy` is missing, click **Configure API** at startup.
+- If `agy` is already installed on Windows, stop the server and run `scripts/start-api.cmd`, then enter the full Chat Completions URL (e.g. `https://example.com/v1/chat/completions`), model ID, and API key (masked input, never written to saves).
+- On macOS / Linux / other shells, set `GT_ENGINE=api`, `GT_API_URL`, `GT_API_MODEL`, and `GT_API_KEY` for the process and run `node start-desktop.mjs` (Node.js 18+). HTTP and empty keys are only allowed for loopback addresses.
+- **Notes**: API mode returns complete text replies without agent tools. Your chosen provider receives prompts and relevant character/world/story context and may bill separately — only connect to trusted services. Quota exhaustion never auto-switches between subscription and API. Restart normally to return to Antigravity CLI.
 
 ---
 
 ## 📁 Repository Layout
 
 ```text
-├── README.md / README.zh-CN.md / README.ja.md
+├── README.md / README.zh-CN.md / README.ja.md / CHANGELOG.md
 ├── install.bat / update.bat / start-desktop.mjs / start.sh
 ├── tavern.manifest.json              # Version & safe update source config
 ├── scripts/
-│   ├── setup.mjs / update.mjs        # Zero-dep installer & data-preserving updater
+│   ├── setup.mjs / update.mjs        # Zero-dep installer & save-preserving updater
 │   ├── gen-icon.mjs / import-card.mjs
-│   └── start-api.cmd
+│   └── start-api.cmd                 # Optional Windows API launch helper
 ├── templates/starter/                # Clean empty Markdown shell (zero personal data)
 ├── presets/                          # Clean formatting & anti-godmodding guardrails
-├── web/                              # Zero-dep Node HTTP server + i18n mobile/desktop UI
+├── web/                              # Zero-dep Node HTTP server + 6-language ES2018 UI
 └── .agents/skills/tavern-manager/    # Skill for Antigravity workspace agents
 ```
 
 ## 📄 License & Keywords
 
-[MIT License](./LICENSE) — 100% original zero-dependency code. Stars ⭐ & PRs welcome!
+[MIT License](./LICENSE) — 100% original zero-dependency code. Stars ⭐, issues & PRs welcome!
 
-<sub>Keywords: Antigravity Tavern · agy CLI Roleplay · No Reverse Proxy · Official Subscription Tavern · SillyTavern Alternative · Local-First Markdown · Mobile & Tablet LAN QR · CoC 7e · D&D 5e · Zero Dependency</sub>
+<sub>Keywords: Antigravity Tavern · agy CLI Roleplay · Bedside Mobile Tavern · No Reverse Proxy · Official Subscription Tavern · SillyTavern Alternative · Local-First Markdown · Multi-Story Parallel · Mobile & Tablet LAN QR · CoC 7e · D&D 5e · Zero Dependency</sub>
