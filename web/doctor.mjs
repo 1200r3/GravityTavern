@@ -32,12 +32,12 @@ export function checkPortFree(port = 3210) {
   });
 }
 
-export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {}) {
+export async function runDoctorChecks({ port = 3210, skipPortCheck = false, api = process.env.GT_ENGINE === "api" } = {}) {
   const nodeOk = Number.parseInt(process.versions.node.split(".")[0], 10) >= 18;
-  const agyBin = resolveAgyBinary();
-  const agyCaps = await probes.capabilities(agyBin);
+  const agyBin = api ? null : resolveAgyBinary();
+  const agyCaps = api ? { available: false } : await probes.capabilities(agyBin);
 
-  const modelList = agyCaps.available ? await probes.models(agyBin) : { value: [], source: "fallback" };
+  const modelList = api ? { value: [process.env.GT_API_MODEL], source: "configured" } : agyCaps.available ? await probes.models(agyBin) : { value: [], source: "fallback" };
   const usage = agyCaps.available ? await probes.usage(agyBin) :
     { rows: [], authStatus: "unknown", usageStatus: "unavailable" };
   const authError = usage.authStatus === "required" ? "请在电脑端登录 agy" :
@@ -58,6 +58,7 @@ export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {
   }
 
   return {
+    engine: api ? "api" : "antigravity",
     checkedAt: Date.now(),
     node: { ok: nodeOk, version: process.version, platform: process.platform },
     agy: {
@@ -68,9 +69,9 @@ export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {
     authStatus: usage.authStatus,
     usageStatus: usage.usageStatus,
     auth: {
-      ok: usage.authStatus === "verified" || (usage.authStatus === "unknown" && modelList.source !== "fallback"),
+      ok: !api && (usage.authStatus === "verified" || (usage.authStatus === "unknown" && modelList.source !== "fallback")),
       error: authError,
-      loginCommand: "agy login",
+      loginCommand: api ? null : "agy login",
       quotaCount: usage.rows.length,
     },
     models: {
@@ -93,6 +94,10 @@ export async function runDoctorChecks({ port = 3210, skipPortCheck = false } = {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
+  if (process.env.GT_ENGINE === "api") {
+    const { apiConfig } = await import("./api-engine.mjs");
+    apiConfig();
+  }
   const port = Number.parseInt(process.env.PORT || "3210", 10);
   const res = await runDoctorChecks({ port });
   if (process.argv.includes("--json")) {
@@ -100,8 +105,11 @@ if (isMain) {
   } else {
     console.log("=== 夜光酒馆 (Local-RP) 环境体检 ===");
     console.log(`Node.js     : ${res.node.ok ? "✔" : "✖"} ${res.node.version} (${res.node.platform})`);
-    console.log(`agy CLI     : ${res.agy.ok ? "✔" : "✖"} ${res.agy.bin || res.agy.error}`);
-    console.log(`账号登录状态: ${res.auth.ok ? "✔ 已登录" : `✖ 未就绪 (${res.auth.error || "请先运行 agy login"})`}`);
+    if (res.engine === "api") console.log("API · configuration only, credentials unverified");
+    else {
+      console.log(`agy CLI     : ${res.agy.ok ? "✔" : "✖"} ${res.agy.bin || res.agy.error}`);
+      console.log(`账号登录状态: ${res.auth.ok ? "✔ 已登录" : `✖ 未就绪 (${res.auth.error || "请先运行 agy login"})`}`);
+    }
     console.log(`可用模型列表: ${res.models.ok ? `✔ ${res.models.count} 个` : "✖ 使用兜底列表"}`);
     console.log(`端口 ${port}   : ${res.network.portFree ? "✔ 空闲可用" : `⚠️ 状态 ${res.network.portStatus}`}`);
     console.log(`局域网/热点 : ${res.network.lanUrls.map((u) => u.url + (u.isHotspot ? " [热点]" : "")).join(" | ") || "暂无"}`);

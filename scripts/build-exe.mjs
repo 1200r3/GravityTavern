@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { generateAppIcons } from "./gen-icon.mjs";
 /**
  * Builds dist/GravityTavern-Setup.exe (native Windows single-file installer with embedded custom .ico & clean release zip).
  * Uses built-in .NET Framework 4 csc.exe after the Acorn release check.
@@ -33,7 +34,7 @@ async function main() {
   }
 
   const csSource = path.join(ROOT_DIR, "scripts", "GravityTavernSetup.cs");
-  const icoPath = path.join(releaseDir, "assets", "app-icon.ico");
+  const { ico: icoPath } = await generateAppIcons(releaseDir);
   const exeOut = path.join(ROOT_DIR, "dist", "GravityTavern-Setup.exe");
 
   const args = [

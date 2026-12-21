@@ -1,4 +1,4 @@
-import fs from "node:fs";
+import { openTavernWindow } from "./scripts/browser.mjs";
 import http from "node:http";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -13,7 +13,8 @@ function pingLocalServer(port) {
   return new Promise((resolve) => {
     const req = http.get(`http://127.0.0.1:${port}/api/ready`, { timeout: 1200 }, (res) => {
       res.resume();
-      resolve(res.statusCode === 200 && res.headers["x-gravity-tavern"] === "ready");
+      resolve(res.statusCode === 200 && res.headers["x-gravity-tavern"] === "ready"
+        ? res.headers["x-gravity-tavern-engine"] || "legacy" : false);
     });
     req.on("error", () => resolve(false));
     req.on("timeout", () => {
@@ -23,94 +24,57 @@ function pingLocalServer(port) {
   });
 }
 
-async function waitForServer(port, timeoutMs = 12000) {
+async function waitForServer(port, child, timeoutMs = 12000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await pingLocalServer(port)) return true;
+    if (child.exitCode !== null || child.signalCode) return false;
+    const engine = await pingLocalServer(port);
+    if (engine) return engine === (process.env.GT_ENGINE || "antigravity");
     await new Promise((r) => setTimeout(r, 250));
   }
   return false;
-}
-
-function findDesktopAppBrowser() {
-  if (process.platform === "win32") {
-    const candidates = [
-      path.join(process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)", "Microsoft\\Edge\\Application\\msedge.exe"),
-      path.join(process.env.PROGRAMFILES || "C:\\Program Files", "Microsoft\\Edge\\Application\\msedge.exe"),
-      path.join(process.env.PROGRAMFILES || "C:\\Program Files", "Google\\Chrome\\Application\\chrome.exe"),
-      path.join(process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)", "Google\\Chrome\\Application\\chrome.exe"),
-      path.join(process.env.LOCALAPPDATA || "", "Google\\Chrome\\Application\\chrome.exe"),
-    ].filter(Boolean);
-    return candidates.find((p) => fs.existsSync(p)) || null;
-  }
-  if (process.platform === "darwin") {
-    const candidates = [
-      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    ];
-    return candidates.find((p) => fs.existsSync(p)) || null;
-  }
-  const candidates = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
-  return candidates.find((p) => fs.existsSync(p)) || null;
-}
-
-function openTavernWindow(url) {
-  if (NO_BROWSER) return;
-  const appBrowser = findDesktopAppBrowser();
-  if (appBrowser) {
-    const child = spawn(appBrowser, [`--app=${url}`, "--window-size=1120,820"], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: false,
-    });
-    child.unref();
-    return;
-  }
-  if (process.platform === "win32") {
-    const child = spawn("cmd", ["/c", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true });
-    child.unref();
-  } else if (process.platform === "darwin") {
-    const child = spawn("open", [url], { detached: true, stdio: "ignore" });
-    child.unref();
-  } else {
-    const child = spawn("xdg-open", [url], { detached: true, stdio: "ignore" });
-    child.unref();
-  }
 }
 
 async function main() {
   // Local reading and setup must work without a LAN adapter or a responsive CLI.
   const alreadyUp = await pingLocalServer(PORT);
   if (alreadyUp) {
+    if (alreadyUp !== (process.env.GT_ENGINE || "antigravity") || alreadyUp === "api") {
+      throw Error("已有酒馆服务正在运行 (" + alreadyUp + ")。请先在原终端按 Ctrl+C 停止服务，再切换或重新配置引擎。");
+    }
     console.log(`Local-RP 已在运行: ${LOCAL_URL}，正在为你打开独立窗口…`);
-    openTavernWindow(LOCAL_URL);
+    if (!NO_BROWSER) openTavernWindow(LOCAL_URL);
     return;
   }
 
+  if (!NO_BROWSER && (!process.env.GT_ENGINE || process.env.GT_ENGINE === "antigravity")) {
+    const { chooseEngine } = await import("./scripts/first-run.mjs");
+    await chooseEngine(__dirname);
+  }
   const serverEntry = path.join(__dirname, "web", "server.mjs");
-  const child = spawn(process.execPath, [serverEntry], {
+  const child = spawn(process.execPath, [serverEntry, ...(NO_BROWSER ? [] : ["--desktop"])], {
     cwd: __dirname,
     stdio: "inherit",
     windowsHide: false,
     env: { ...process.env, PORT: String(PORT) },
   });
 
+  delete process.env.GT_API_KEY;
   const forwardSignal = (sig) => {
     if (!child.killed) child.kill(sig);
   };
   process.on("SIGINT", () => forwardSignal("SIGINT"));
   process.on("SIGTERM", () => forwardSignal("SIGTERM"));
 
-  const ready = await waitForServer(PORT, 12000);
+  child.once("exit", code => { process.exitCode = code ?? 1; });
+  const ready = await waitForServer(PORT, child, 12000);
   if (ready) {
-    openTavernWindow(LOCAL_URL);
+    if (!NO_BROWSER) openTavernWindow(LOCAL_URL);
   } else {
+    process.exitCode = 1;
     console.log("本机服务尚未就绪，请检查端口或稍后打开 " + LOCAL_URL);
   }
 
-  child.on("exit", (code) => {
-    process.exitCode = code ?? 0;
-  });
 }
 
 main().catch((err) => {

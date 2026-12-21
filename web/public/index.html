@@ -9,7 +9,7 @@
   <title>引力酒馆 · GravityTavern</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-256.png" />
-  <link rel="stylesheet" href="/styles.css?v=4.1.0-book" />
+  <link rel="stylesheet" href="/styles.css?v=4.2.0" />
 </head>
 <body>
   <!-- 界面图标（内联 SVG，不依赖系统 emoji 字体） -->
@@ -126,6 +126,7 @@
         </div>
 
         <div class="top-actions">
+          <button class="tb-btn hidden" id="trayBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></button>
           <button class="tb-btn tb-connect hidden" id="connectBtn" type="button" data-i18n-aria="connectPhone" aria-label="连接手机">
             <svg class="icon"><use href="#i-phone"/></svg>
             <span class="tb-label" data-i18n="connectShort">连接手机</span>
@@ -434,6 +435,6 @@
       }, 15000);
     })();
   </script>
-  <script src="/app.js?v=4.1.0-book" type="module"></script>
+  <script src="/app.js?v=4.2.0" type="module"></script>
 </body>
 </html>

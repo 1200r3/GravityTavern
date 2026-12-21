@@ -1,5 +1,5 @@
-import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel, displayCategory } from "/i18n.js?v=4.1.0-book";
-import { uiConfirm, uiPrompt } from "/ux.js?v=4.1.0-book";
+import { _oc, _nn, t, tr, relTime, getLang, displayTurnLabel, displayCategory } from "/i18n.js?v=4.2.0";
+import { uiConfirm, uiPrompt } from "/ux.js?v=4.2.0";
 
 /* CLI 排查卡片：首页与控制台共用。错误码只放进“复制给 Agent”的文字里，标题只写人能看懂的话；
    每条命令旁边有一键复制；actions 是调用方追加的按钮（如重新检测），放在卡片内部 */
@@ -355,7 +355,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
       return `
         <div class="info-block ${isActive ? "active-card" : ""}">
           <div class="info-head">
-            <h3>${svgIcon("i-masks")}${escapeHtml(c.title)} ${sysBadge} ${isActive ? `<small style="color:var(--success)">${escapeHtml(t("dCurrent"))}</small>` : isCurrentCamp ? `<small style="color:var(--text-muted)">${escapeHtml(t("dActiveSave"))}</small>` : ""}</h3>
+            <h3>${svgIcon("i-masks")}${escapeHtml(c.title)} ${sysBadge} ${c.jobStatus === "running" ? escapeHtml(t("thinkingRp")) : c.jobStatus === "failed" ? escapeHtml(t("errTitle")) : ""} ${isActive ? `<small style="color:var(--success)">${escapeHtml(t("dCurrent"))}</small>` : isCurrentCamp ? `<small style="color:var(--text-muted)">${escapeHtml(t("dActiveSave"))}</small>` : ""}</h3>
           </div>
           <div class="info-sub">${escapeHtml(tr("dSaveMeta", { c: charCount, w: worldCount }))}${c.moduleId ? ` · ${escapeHtml(t("dModule"))}${escapeHtml(c.moduleId)}` : ""}</div>
           <div class="card-actions">
@@ -449,7 +449,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
           uiState.preselectedModuleId = null;
           onStateUpdate(json, json.session.id, true);
           _oc(document.getElementById("sheetBackdrop"), (_v304) => _v304.classList.add("hidden"));
-          showToast(actionToast(json, "dStarted"));
+          showToast(json.openingSkipped ? t("openingSkipped") : actionToast(json, "dStarted"));
         } catch (err) {
           showToast(err.message);
         }
@@ -484,7 +484,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         if (autoGenerateOpening) {
           _oc(document.getElementById("sheetBackdrop"), (_v312) => _v312.classList.add("hidden"));
         }
-        showToast(actionToast(json, "msgSaveCreated"));
+        showToast(json.openingSkipped ? t("openingSkipped") : actionToast(json, "msgSaveCreated"));
       } catch (err) {
         showToast(err.message);
       }
@@ -911,14 +911,26 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         const name = btn.dataset.charName || key;
         const pcsKeys = pcs.map((p) => p.key);
         const selected = [...new Set([...pcsKeys, key])];
-        const json = await apiPost("/api/sessions/create", {
-          type: "rp",
-          title: tr("dSoloTitle", { name }),
-          selectedCharacters: selected,
-          selectedWorldbooks: (data.world || []).filter((w) => w.enabled).map((w) => w.id),
-        });
-        onStateUpdate(json, json.session.id, true);
-        showToast(actionToast(json, "msgSaveCreated"));
+        const target = allChars.find(c => c.key === key);
+        const greetings = target && target.frontmatter && target.frontmatter.greetings;
+        btn.disabled = true;
+        try {
+          const json = await apiPost("/api/sessions/create", {
+            type: "rp",
+            title: tr("dSoloTitle", { name }),
+            openingPrompt: Array.isArray(greetings) ? greetings[0] : "",
+            selectedCharacters: selected,
+            selectedWorldbooks: (data.world || []).filter((w) => w.enabled).map((w) => w.id),
+          });
+          onStateUpdate(json, json.session.id, false);
+          document.getElementById("closeSheetBtn").click();
+          document.getElementById("storyViewport").scrollTop = 0;
+          showToast(actionToast(json, "msgSaveCreated"));
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          btn.disabled = false;
+        }
       });
     });
 
@@ -1487,18 +1499,21 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
     const r = d.report;
     const items = [];
     items.push(checkItem(_oc(r.node, (n) => n.ok) ? "ok" : "bad", t("doctorNode"), escapeHtml([_oc(r.node, (n) => n.version), _oc(r.node, (n) => n.platform)].filter(Boolean).join(" · "))));
-    items.push(checkItem(_oc(r.agy, (a) => a.ok) ? "ok" : "bad", t("doctorAgy"), escapeHtml(_oc(r.agy, (a) => a.error) || "")));
-    const authStatus = r.authStatus;
-    const loginCmd = _oc(r.auth, (a) => a.loginCommand) || "agy login";
-    if (!_oc(r.agy, (a) => a.ok) && !_oc(r.agy, (a) => a.bin)) items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("doctorAuthNeedsCli"))));
-    else if (authStatus === "verified") items.push(checkItem("ok", t("doctorAuth"), escapeHtml(t("doctorAuthVerified"))));
-    else if (authStatus === "required") items.push(checkItem("bad", t("doctorAuth"), `${escapeHtml(t("doctorAuthRequired"))} <code>${escapeHtml(loginCmd)}</code>`));
-    else if (authStatus === "unknown") items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("doctorAuthUnknown"))));
-    else items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("modelSrcUnknown"))));
+    if (r.engine === "api") items.push(checkItem("ok", "API", "GT_API_MODEL"));
+    else {
+      items.push(checkItem(_oc(r.agy, (a) => a.ok) ? "ok" : "bad", t("doctorAgy"), escapeHtml(_oc(r.agy, (a) => a.error) || "")));
+      const authStatus = r.authStatus;
+      const loginCmd = _oc(r.auth, (a) => a.loginCommand) || "agy login";
+      if (!_oc(r.agy, (a) => a.ok) && !_oc(r.agy, (a) => a.bin)) items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("doctorAuthNeedsCli"))));
+      else if (authStatus === "verified") items.push(checkItem("ok", t("doctorAuth"), escapeHtml(t("doctorAuthVerified"))));
+      else if (authStatus === "required") items.push(checkItem("bad", t("doctorAuth"), `${escapeHtml(t("doctorAuthRequired"))} <code>${escapeHtml(loginCmd)}</code>`));
+      else if (authStatus === "unknown") items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("doctorAuthUnknown"))));
+      else items.push(checkItem("warn", t("doctorAuth"), escapeHtml(t("modelSrcUnknown"))));
+    }
     items.push(checkItem(_oc(r.models, (m) => m.ok) ? "ok" : "warn", tr("doctorModels", { n: _nn(_oc(r.models, (m) => m.count), () => 0) }), ""));
     if (r.usageStatus === "ok") items.push(checkItem("ok", t("doctorUsageOk"), ""));
     else if (r.usageStatus === "timeout") items.push(checkItem("warn", t("doctorUsageTimeout"), escapeHtml(t("usageTimeoutSub"))));
-    else if (r.usageStatus === "unavailable") items.push(checkItem("warn", t("doctorUsageUnavailable"), ""));
+    else if (r.engine !== "api" && r.usageStatus === "unavailable") items.push(checkItem("warn", t("doctorUsageUnavailable"), ""));
     const lan = _oc(r.network, (n) => n.lanUrls) || [];
     items.push(checkItem(lan.length ? "ok" : "warn", t("doctorNet"), lan.length ? lan.map((x) => `<code>${escapeHtml(typeof x === "string" ? x : (x.url || ""))}</code>`).join(" ") : escapeHtml(t("doctorNoLan"))));
     return `<div class="check-list">${items.join("")}</div>
@@ -1509,6 +1524,7 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
   function renderSystemTab(data) {
     const server = data.server || {};
     const urls = server.urls || [];
+    const apiMode = server.engine && server.engine.id === "api";
     const agy = server.agy || {};
     const isLocalAdmin = Boolean(server.isLocalAdmin);
     const devices = data.devices || { pending: [], authorized: [] };
@@ -1536,12 +1552,12 @@ export function createDrawerController({ sheetBody, appState, apiPost, onStateUp
         </div>
         <div class="info-sub">GravityTavern v${escapeHtml(server.manifestVersion || server.version || "4.x")} · ${escapeHtml(tr("modelsCount", { n: (data.models || []).length }))} ${sourceTag(modelSrc)}</div>
         ${cliHelp(agy, isLocalAdmin)}
-        <button class="action-btn" id="refreshModelsBtn" type="button">${svgIcon("i-refresh")}${escapeHtml(t("modelRefresh"))}</button>
-        <button class="action-btn" id="resetConvBtn" type="button">${svgIcon("i-rewrite")}${escapeHtml(t("dResetConv"))}</button>
+        <button class="action-btn" id="refreshModelsBtn" ${apiMode ? "hidden" : ""} type="button">${svgIcon("i-refresh")}${escapeHtml(t("modelRefresh"))}</button>
+        <button class="action-btn" id="resetConvBtn" ${apiMode ? "hidden" : ""} type="button">${svgIcon("i-rewrite")}${escapeHtml(t("dResetConv"))}</button>
       </div>
       <div class="info-block">
         <div class="info-head"><h3>${svgIcon("i-gauge")}${escapeHtml(t("usageTitle"))}</h3></div>
-        ${usageSectionHtml(isLocalAdmin)}
+        ${apiMode ? "API · " + escapeHtml(server.selectedModel) : usageSectionHtml(isLocalAdmin)}
       </div>
       ${isLocalAdmin ? `
         <div class="info-block">

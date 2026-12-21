@@ -74,6 +74,12 @@ const FORBIDDEN_SUBDIRS = [
   ".backup-pre-update",
 ];
 
+// Build inputs stay in the source checkout, never needed by setup or update.
+const BUILD_ONLY = new Set([
+  "scripts/build-exe.mjs", "scripts/build-release.mjs",
+  "scripts/edition.mjs", "scripts/GravityTavernSetup.cs",
+]);
+
 async function copyFilteredDir(srcDir, dstDir, relBase = "") {
   await fsp.mkdir(dstDir, { recursive: true });
   const entries = await fsp.readdir(srcDir, { withFileTypes: true });
@@ -85,7 +91,7 @@ async function copyFilteredDir(srcDir, dstDir, relBase = "") {
     if (rel.startsWith("modules/") && rel !== "modules/.gitkeep") continue;
     if (rel.startsWith("presets/") && !RELEASE_PRESETS.has(rel)) continue;
     if (ent.name === "node_modules" || ent.name.startsWith(".env") || ent.name.endsWith(".test.mjs")) continue;
-    if (rel === "web/public/preview.html") continue;
+    if (BUILD_ONLY.has(rel) || rel === "web/public/preview.html") continue;
 
     const src = path.join(srcDir, ent.name);
     const dst = path.join(dstDir, ent.name);
@@ -143,12 +149,12 @@ export async function verifyCleanReleaseTree(releaseDir) {
       if (rel === "modules/.gitkeep" && (!ent.isFile() || (await fsp.readFile(full, "utf8")).trim())) {
         leaks.push("Unexpected module placeholder content");
       }
-      if (FORBIDDEN_BASENAMES.has(ent.name) || ent.name.startsWith(".web_")) {
+      if (BUILD_ONLY.has(rel) || FORBIDDEN_BASENAMES.has(ent.name) || ent.name.startsWith(".web_")) {
         leaks.push(`Forbidden state file leaked: ${rel}`);
       }
       if (ent.isDirectory()) {
         await walk(full, rel);
-      } else if (ent.isFile() && /\.(md|json|mjs|js|html|css|ps1|sh|bat)$/i.test(ent.name)) {
+      } else if (ent.isFile() && /\.(md|json|mjs|js|html|css|ps1|sh|bat|cmd)$/i.test(ent.name)) {
         const txt = await fsp.readFile(full, "utf8");
         if (rel.startsWith("web/public/") && rel.endsWith(".js")) verifyBrowserSyntax(txt, rel);
         if (rel.startsWith("web/public/") && rel.endsWith(".html")) checkInline(txt, rel);
@@ -184,7 +190,9 @@ export async function buildCleanRelease(outBaseDir = path.join(ROOT_DIR, "dist")
     }
   }
 
-  await generateAppIcons(releaseDir);
+  // Setup regenerates the Windows icon. Only the installer needs it at build time.
+  const icons = await generateAppIcons(releaseDir);
+  await fsp.unlink(icons.ico);
 
   for (const file of ALLOW_FILES) {
     const src = path.join(ROOT_DIR, file);

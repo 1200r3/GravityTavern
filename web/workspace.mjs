@@ -30,7 +30,16 @@ export async function writeAtomicFile(filePath, content, encoding = "utf8") {
   const tmp = filePath + "." + randomUUID() + ".tmp";
   try {
     await fsp.writeFile(tmp, content, encoding);
-    await fsp.rename(tmp, filePath);
+    // Short-lived Windows file locks should not trigger another model call.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fsp.rename(tmp, filePath);
+        break;
+      } catch (error) {
+        if (attempt >= 5 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 30 * 2 ** attempt));
+      }
+    }
   } catch (err) {
     await fsp.unlink(tmp).catch(() => {});
     throw err;
@@ -308,6 +317,63 @@ export async function restoreCampaignFromDirToLive(rootDir, campaignDir) {
   }
 }
 
+// A running story owns its input snapshot. Publish only its changed files,
+// never another story's live workspace or unchanged shared character cards.
+export async function stageStory(root, campaignDir, agent) {
+  await fsp.mkdir(campaignDir, { recursive: true });
+  const job = await fsp.mkdtemp(path.join(campaignDir, ".turn-"));
+  const work = path.join(job, "work");
+  const base = path.join(job, "base");
+  const clean = () => fsp.rm(job, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    await snapshotLiveCampaignToDir(root, base);
+    await restoreCampaignFromDirToLive(work, base);
+    if (agent) {
+      for (const name of ["AGENTS.md", "rules", "world", "modules", ".agents/skills/dice-roller"]) {
+        const source = path.join(root, name);
+        if (fs.existsSync(source)) await fsp.cp(source, path.join(work, name), {
+          recursive: true, filter: file => !fs.lstatSync(file).isSymbolicLink()
+        });
+      }
+    }
+    return { work, base, clean };
+  } catch (err) {
+    await clean();
+    throw err;
+  }
+}
+
+export async function publishStory({ work, base }, root, campaignDir, active, turn) {
+  const changes = [];
+  async function queue(rel, snap) {
+    const input = path.join(work, rel);
+    if (!(await fsp.lstat(input)).isFile()) throw Error("Expected regular story file");
+    const next = await fsp.readFile(input, "utf8");
+    const before = await readTurnFile(path.join(base, snap));
+    if (before === next && snap !== "player_input.md") return;
+    for (const file of [path.join(campaignDir, snap), ...(active ? [path.join(root, rel)] : [])]) {
+      const prior = await readTurnFile(file);
+      if (prior === next) continue;
+      if (file === path.join(root, rel) && prior !== before) throw Error("生成期间存档已被修改，请检查本轮后再试。");
+      changes.push({ file, prior, next });
+    }
+  }
+  for (const [snap, parts] of CAMPAIGN_FILES) {
+    if (fs.existsSync(path.join(work, ...parts))) await queue(path.join(...parts), snap);
+  }
+  for (const role of ["pcs", "npcs"]) {
+    const folder = path.join("characters", role);
+    if (!fs.existsSync(path.join(work, folder))) continue;
+    for (const item of await fsp.readdir(path.join(work, folder), { withFileTypes: true })) {
+      if (!item.isFile() || !item.name.endsWith(".md")) continue;
+      const rel = path.join(folder, item.name);
+      await queue(rel, rel);
+    }
+  }
+  await commitTurnFiles(changes);
+  await createTurnCheckpoint(work, campaignDir, turn);
+}
+
 export async function initNewCampaignFiles(
   rootDir,
   {
@@ -468,6 +534,36 @@ function replaceFrontmatterField(rawText, key, formattedValue) {
   return `---\n${lines.join("\n")}\n---\n${fmMatch[2]}`;
 }
 
+// A temporarily unreadable log must never be mistaken for an empty one.
+async function readTurnFile(file) {
+  try { return await fsp.readFile(file, "utf8"); }
+  catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function commitTurnFiles(files) {
+  const written = [];
+  try {
+    for (const item of files) {
+      await writeAtomicFile(item.file, item.next);
+      written.push(item);
+    }
+  } catch (error) {
+    let failed = false;
+    for (const { file, prior, next } of written.reverse()) {
+      try {
+        if (await readTurnFile(file) !== next) { failed = true; continue; }
+        if (prior === null) await fsp.unlink(file);
+        else await writeAtomicFile(file, prior);
+      } catch { failed = true; }
+    }
+    throw new Error(failed ? "保存未完成，请先检查上轮快照，暂勿重发。" :
+      "未能保存本轮正文和日志，请关闭占用存档的程序后再试。", { cause: error });
+  }
+}
+
 export async function parseAndApplyRpOutput(rootDir, { nextTurn, playerSummary, rawReply, npcs = [], pcs = [], activePcKey = null }) {
   const stateTagRe = /<<<STATE>>>([\s\S]*?)<<<END_STATE>>>/;
   const match = stateTagRe.exec(rawReply || "");
@@ -483,7 +579,8 @@ export async function parseAndApplyRpOutput(rootDir, { nextTurn, playerSummary, 
   const storyBody = String(rawReply || "").replace(stateTagRe, "").trim();
 
   const statePath = path.join(rootDir, "state", "current_state.md");
-  let stateRaw = await safeReadFile(statePath, "");
+  const previousState = await readTurnFile(statePath);
+  let stateRaw = previousState || "";
   const oldStateFm = parseMarkdownWithFrontmatter(stateRaw).frontmatter;
 
   const nextDay = patch?.day ?? oldStateFm.day ?? 1;
@@ -503,12 +600,12 @@ export async function parseAndApplyRpOutput(rootDir, { nextTurn, playerSummary, 
     storyBody,
     "",
   ].join("\n");
-  await writeAtomicFile(path.join(rootDir, "turns", "dm_output.md"), dmDoc);
+  const dmPath = path.join(rootDir, "turns", "dm_output.md");
 
   // 2. Append to sessions/logs/active_session.md
   const logPath = path.join(rootDir, "sessions", "logs", "active_session.md");
-  const existingLog = await safeReadFile(logPath, "");
-  const cleanedLog = existingLog.replace(/（等待第\s*\d+\s*轮玩家行动[….]*）/g, "").trimEnd();
+  const existingLog = await readTurnFile(logPath);
+  const cleanedLog = (existingLog || "").replace(/（等待第\s*\d+\s*轮玩家行动[….]*）/g, "").trimEnd();
   const logEntry = [
     "",
     "---",
@@ -522,7 +619,10 @@ export async function parseAndApplyRpOutput(rootDir, { nextTurn, playerSummary, 
     storyBody,
     "",
   ].join("\n");
-  await writeAtomicFile(logPath, cleanedLog + "\n" + logEntry);
+  const files = [
+    { file: dmPath, prior: await readTurnFile(dmPath), next: dmDoc },
+    { file: logPath, prior: existingLog, next: cleanedLog + "\n" + logEntry },
+  ];
 
   // 3. Patch state/current_state.md frontmatter + NPC affinities
   if (stateRaw) {
@@ -537,8 +637,9 @@ export async function parseAndApplyRpOutput(rootDir, { nextTurn, playerSummary, 
     if (patch?.status) {
       stateRaw = stateRaw.replace(/(\*\s*\*\*健康\/情绪\*\*[:：]\s*)[^\n]+/, `$1${patch.status}`);
     }
-    await writeAtomicFile(statePath, stateRaw);
+    files.push({ file: statePath, prior: previousState, next: stateRaw });
   }
+  await commitTurnFiles(files);
 
   if (patch?.npc_affinity && typeof patch.npc_affinity === "object") {
     for (const [npcKey, deltaOrVal] of Object.entries(patch.npc_affinity)) {

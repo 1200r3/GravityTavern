@@ -45,6 +45,8 @@ export async function stageEdition(dir, lang) {
     ["拒绝", ja ? "拒否" : "Deny"], ["退出", ja ? "終了" : "Quit"]
   ]);
   await replace("scripts/setup.mjs", [...brand,
+    ["需要反重力命令行组件，是否从 antigravity.google 安装？", ja ? "antigravity.google から CLI をインストールしますか？" : "Install the Antigravity CLI from antigravity.google?"],
+    ["未检测到有效登录，是否打开反重力官方登录？", ja ? "Antigravity にログインしますか？" : "Sign in to Antigravity now?"],
     ["一键安装与初始化", ja ? "セットアップ" : "Setup"],
     ["已生成应用图标", ja ? "アイコン作成済み" : "Icons ready"],
     ["已初始化干净的默认开局模板", ja ? "初期化しました" : "Starter workspace created"],

@@ -102,6 +102,7 @@ function parseCapabilitiesFromHelp(agyBin, helpText, status) {
   return {
     available: status === 0,
     bin: agyBin,
+    supportsSandbox: helpText.includes("--sandbox"),
     supportsSkipPermissions: helpText.includes("--dangerously-skip-permissions"),
     supportsInputFormat: helpText.includes("--input-format"),
     supportsOutputFormat: helpText.includes("--output-format"),
@@ -300,7 +301,8 @@ export function runAgyOnce({
   return new Promise((resolve, reject) => {
     const useStreamStdin = agyCaps.supportsInputFormat && agyCaps.supportsOutputFormat;
     const args = [];
-    if (agyCaps.supportsSkipPermissions) args.push("--dangerously-skip-permissions");
+    if (disableSlashCommands && agyCaps.supportsSandbox) args.push("--sandbox");
+    if (!disableSlashCommands && agyCaps.supportsSkipPermissions) args.push("--dangerously-skip-permissions");
     if (mode && agyCaps.supportsMode) args.push("--mode", mode);
     if (disableSlashCommands && agyCaps.supportsDisableSlash) args.push("--disable-slash-commands");
     // Only pass --effort when modelId does not already encode a tier suffix (-low|-medium|-high|-xhigh)
@@ -427,7 +429,10 @@ export async function executeAgyWithRetry({
     onDelta,
   });
 
-  if ((run.code !== 0 || run.finalResult?.status === "ERROR") && conversationId) {
+  const reason = String(run.finalResult?.error || run.stderr || run.stdout || "");
+  const expired = /(?:conversation|session).{0,70}(?:not found|expired|does not exist)|(?:invalid|unknown|expired) (?:conversation|session) id/i.test(reason);
+  if ((run.code !== 0 || run.finalResult?.status === "ERROR") && conversationId &&
+      expired && !/429|quota|rate.limit|login|auth|credential/i.test(reason)) {
     await onClearConv();
     run = await runAgyOnce({
       agyCaps,

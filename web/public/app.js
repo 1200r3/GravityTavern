@@ -1,6 +1,6 @@
-import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.1.0-book";
-import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, displayCategory, _oc, _nn } from "/i18n.js?v=4.1.0-book";
-import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.1.0-book";
+import { cliHelp, escapeHtml, renderMarkdown, createDrawerController, forkErrorText, actionToast } from "/drawer.js?v=4.2.0";
+import { SUPPORTED_LANGS, detectDefaultLang, t, tr, relTime, applyStaticI18n, displayTurnLabel, displayCategory, _oc, _nn } from "/i18n.js?v=4.2.0";
+import { uiConfirm, uiPrompt, trapFocus, setupCardMenu, setupScrollLatest, renderQuickReplies, rememberSent, setupInputHistory, setupGlobalShortcuts, showShortcutHelp, getQuickReplyMode, setQuickReplyMode, editQuickReplies, isDialogOpen, setupSwipeGestures } from "/ux.js?v=4.2.0";
 
 // Numbers from character files may be missing or malformed; fall back instead of showing NaN.
 function finiteOr(value, fallback) {
@@ -487,6 +487,7 @@ function pendingCardHtml(p, attrPrefix) {
         ${code}
       </div>
       <div class="pair-hint">${escapeHtml(t("cpPairHint"))}</div>
+      <div class="pair-terminal">${escapeHtml(t("cpCommands"))}<div>${[["o","cpAllowOnce"],["y","cpAllowAlways"],["n","cpDeny"]].map(([cmd,key]) => "<span><code>" + cmd + " " + Number(p.number) + "</code> " + escapeHtml(t(key)) + "</span>").join("")}</div></div>
       <div class="pair-actions">
         <button class="btn-xs solid" type="button" data-${attrPrefix}-perm="${escapeHtml(p.id)}">${svgIcon("i-check")}${escapeHtml(t("cpAllowAlways"))}</button>
         <button class="btn-xs" type="button" data-${attrPrefix}-once="${escapeHtml(p.id)}">${escapeHtml(t("cpAllowOnce"))}</button>
@@ -556,8 +557,43 @@ function getPendingDevices(data) {
     : [];
 }
 
+let deviceEvents = null;
+let pendingIds = [];
+let desktopAlert = null;
+function watchDevices() {
+  if (deviceEvents || !window.EventSource) return;
+  deviceEvents = new EventSource("/api/devices/events");
+  deviceEvents.onmessage = event => {
+    if (!appState.data || !appState.data.server.isLocalAdmin) return;
+    appState.data.devices = JSON.parse(event.data);
+    renderLanBanner(appState.data);
+  };
+}
+function updateDeviceAlerts(pending) {
+  const fresh = pending.find(p => pendingIds.indexOf(p.id) < 0);
+  const changed = fresh || pending.length !== pendingIds.length;
+  pendingIds = pending.map(p => p.id);
+  const base = el.locationText.textContent + " · " + t("appName");
+  if (!hidingWindow) document.title = pending.length ? "(" + pending.length + ") " + t("cpPending") + " · " + base : base;
+  if (!changed) return;
+  if (desktopAlert) { desktopAlert.close(); desktopAlert = null; }
+  if (fresh && window.Notification && Notification.permission === "granted") {
+    try {
+      desktopAlert = new Notification(t("cpPending"), {
+        body: tr("cpReqNo", { n: fresh.number }) + " · " + t("pendingOpen"), tag: "gt-pair"
+      });
+      desktopAlert.onclick = () => { window.focus(); openConnectPanel(); };
+    } catch (err) { /* Local alerts remain available. */ }
+  }
+  if (el.connectModalBackdrop && !el.connectModalBackdrop.classList.contains("hidden")) {
+    renderConnectPanel();
+    if (fresh) el.connectModalBody.scrollTop = 0;
+  }
+}
+
 function renderLanBanner(data) {
   const pending = getPendingDevices(data);
+  if (data.server.isLocalAdmin) { watchDevices(); watchDesktop(); updateDeviceAlerts(pending); }
   if (el.pendingBadgeDot) el.pendingBadgeDot.classList.toggle("hidden", pending.length === 0);
   renderConnectEntry(data);
   if (pending.length === 0) {
@@ -617,14 +653,16 @@ function renderConnectEntry(data) {
   }));
 }
 
-async function fetchQr() {
+async function fetchQr(address) {
+  if (typeof address === "string") appState.qr.address = address;
   appState.qr.loading = true;
   appState.qr.error = null;
   renderConnectPanel();
   try {
-    const res = await fetch("/api/qr", { cache: "no-store" });
+    const res = await fetch("/api/qr" + (appState.qr.address ? "?address=" + encodeURIComponent(appState.qr.address) : ""), { cache: "no-store" });
     let json = {};
     try { json = await res.json(); } catch (err) { json = { ok: false }; }
+    if (res.status === 503 && appState.qr.address) { appState.qr.address = ""; return fetchQr(); }
     appState.qr.status = res.status;
     if (res.ok && json.ok) {
       appState.qr.data = json;
@@ -673,6 +711,68 @@ function copyText(text, okKey) {
   }
 }
 
+let hostDesktop = null;
+let desktopTimer = null;
+let hidingWindow = false;
+function paintDesktop() {
+  const box = document.getElementById("hostTools");
+  const tray = document.getElementById("trayBtn");
+  if (tray) {
+    tray.classList.toggle("hidden", !hostDesktop || location.hash !== "#gt-app");
+    tray.title = t("toTray");
+    tray.setAttribute("aria-label", t("toTray"));
+    tray.onclick = hideDesktop;
+  }
+  if (!box) return;
+  if (!hostDesktop) { box.hidden = true; return; }
+  box.hidden = false;
+  const until = hostDesktop.until;
+  const status = until ? tr("awakeUntil", { time: new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }) : t("allowSleep");
+  if (box.dataset.status === status) return;
+  box.dataset.status = status;
+  box.innerHTML = "<strong>" + escapeHtml(status) + "</strong><div class='info-sub'>" + escapeHtml(t("awakeNote")) + "</div><div class='host-actions'>" +
+    [1,2,4,0].map(h => '<button type="button" class="btn-xs" data-wake="' + h + '">' + escapeHtml(h ? h + " h" : t("allowSleep")) + "</button>").join("") + "</div>";
+  box.querySelectorAll("[data-wake]").forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await apiPost("/api/desktop", {action:"wake", hours:Number(b.dataset.wake)});
+        hostDesktop = r.desktop;
+        paintDesktop();
+      } catch (err) { showToast(t("hostFailed")); }
+      finally { b.disabled = false; }
+    };
+  });
+}
+async function checkDesktop() {
+  try {
+    const res = await fetch("/api/desktop", {cache:"no-store"});
+    hostDesktop = res.ok ? (await res.json()).desktop : null;
+  } catch (err) { hostDesktop = null; }
+  paintDesktop();
+}
+function watchDesktop() {
+  if (desktopTimer || !/Win/i.test(navigator.platform)) return;
+  checkDesktop();
+  desktopTimer = setInterval(() => {
+    if (!document.hidden && (!hostDesktop || !el.connectModalBackdrop.classList.contains("hidden"))) checkDesktop();
+  }, 3000);
+  window.addEventListener("focus", checkDesktop);
+}
+async function hideDesktop() {
+  if (hidingWindow || !hostDesktop || location.hash !== "#gt-app") return;
+  hidingWindow = true;
+  const previous = document.title;
+  try {
+    saveDraftNow();
+    saveReading();
+    document.title = hostDesktop.marker;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    await apiPost("/api/desktop", {action:"hide"});
+  } catch (err) { showToast(t("hostFailed")); }
+  finally { document.title = previous; hidingWindow = false; }
+}
+
 function renderConnectPanel() {
   if (!el.connectModalBody) return;
   const data = appState.data || {};
@@ -701,6 +801,7 @@ function renderConnectPanel() {
   const otherHtml = others.length
     ? `<div class="section-title">${escapeHtml(t("cpOtherAddr"))}</div><div class="net-list">${others.map((u) => `
         <div class="net-row">${svgIcon(u.isHotspot ? "i-wifi" : "i-link")}<code>${escapeHtml(u.url)}</code>${u.isHotspot ? `<span class="module-tag ok">${escapeHtml(t("cpHotspot"))}</span>` : `<span class="module-tag">${escapeHtml(u.iface || "")}</span>`}
+        <button class="btn-xs" type="button" data-choose-url="${escapeHtml(u.url)}">${escapeHtml(t("cpChoose"))}</button>
         <button class="btn-xs" type="button" data-copy-url="${escapeHtml(u.url)}" aria-label="${escapeHtml(t("cpCopy"))} ${escapeHtml(u.url)}">${svgIcon("i-copy")}</button></div>`).join("")}</div>`
     : "";
 
@@ -721,6 +822,7 @@ function renderConnectPanel() {
   }`;
 
   el.connectModalBody.innerHTML = `
+    <div role="status">${pendingHtml}</div>
     <div class="connect-grid">
       <div class="qr-panel">${qrHtml}
         <button class="btn-xs" type="button" id="cpRefreshBtn">${qr.loading ? '<span class="spinner"></span>' : svgIcon("i-refresh")}${escapeHtml(t("cpRefresh"))}</button>
@@ -735,10 +837,20 @@ function renderConnectPanel() {
         <div class="info-sub" style="margin-top:12px;">${escapeHtml(t("cpTerminalNote"))}</div>
       </div>
     </div>
-    ${pendingHtml}
+    <div id="hostTools" hidden></div>
+    ${window.Notification && Notification.permission === "default" ? '<button type="button" class="btn-xs" id="notifyBtn">' + escapeHtml(t("cpNotify")) + "</button>" : ""}
     ${authHtml}
     <div class="info-sub" style="margin:12px 0 0;">${svgIcon("i-shield")} ${escapeHtml(t("cpTrustNote"))}</div>
   `;
+  paintDesktop();
+  const notify = document.getElementById("notifyBtn");
+  if (notify) notify.onclick = async () => {
+    try { await Notification.requestPermission(); } catch (err) { /* local alerts stay active */ }
+    renderConnectPanel();
+  };
+  el.connectModalBody.querySelectorAll("[data-choose-url]").forEach(b => {
+    b.onclick = () => fetchQr(b.getAttribute("data-choose-url"));
+  });
   el.connectModalBody.querySelectorAll("[data-copy-url]").forEach((b) => b.addEventListener("click", () => copyText(b.getAttribute("data-copy-url"))));
   _oc(document.getElementById("cpRefreshBtn"), (b) => b.addEventListener("click", () => fetchQr()));
   bindDeviceButtons(el.connectModalBody, "cp");
@@ -760,6 +872,7 @@ function openConnectPanel() {
     return;
   }
   if (el.lanAuthModalBackdrop && !el.lanAuthModalBackdrop.classList.contains("hidden")) hideOverlay(el.lanAuthModalBackdrop);
+  if (desktopTimer) checkDesktop();
   renderConnectPanel();
   showOverlay(el.connectModalBackdrop, { focusWithin: el.connectModalBody });
   if (el.lanPendingBanner) el.lanPendingBanner.classList.add("hidden");
@@ -876,6 +989,9 @@ function openHomeOverlay() {
       <span class="he-icon">${svgIcon(icon)}</span>
       <span><strong>${escapeHtml(title)}</strong><span>${escapeHtml(sub)}</span></span>
     </button>`;
+  const subtitle = el.homeOverlayBackdrop.querySelector('[data-i18n="homeSub"]');
+  const engine = appState.data && appState.data.server.engine;
+  if (subtitle) subtitle.textContent = engine && engine.id === "api" ? "API · " + appState.data.server.selectedModel : t("homeSub");
   const stepsBox = document.getElementById("homeSteps");
   if (stepsBox) {
     if (isAdmin && appState.data) paintHomeSteps(stepsBox, appState.data);
@@ -898,6 +1014,7 @@ function openHomeOverlay() {
   _oc(document.getElementById("homeImportBtn"), (b) => b.addEventListener("click", () => {
     hideOverlay(el.homeOverlayBackdrop);
     openDrawerTab("chars");
+    if (!document.getElementById("stImportFile")) document.getElementById("toggleImportBtn").click();
   }));
   _oc(document.getElementById("homeMobileBtn"), (b) => b.addEventListener("click", () => {
     hideOverlay(el.homeOverlayBackdrop);
@@ -947,7 +1064,7 @@ function homeStepsHtml(data) {
       ${done ? "" : `<button class="btn-xs${n === 1 ? " solid" : ""}" type="button" data-home-step="${action}">${escapeHtml(label)}</button>`}
     </li>`;
   return `<h4>${escapeHtml(t("hsTitle"))}</h4><ol>${[
-    step(1, !kind, t("hsAgy"), kind === "CLI_NOT_FOUND" ? t("cliFind") : kind ? t("hsAgyTodo") : t("hsAgyOk"), "agy", t("hsFix")),
+    data.server.engine && data.server.engine.id === "api" ? step(1, true, "Chat Completions API", data.server.selectedModel) : step(1, !kind, t("hsAgy"), kind === "CLI_NOT_FOUND" ? t("cliFind") : kind ? t("hsAgyTodo") : t("hsAgyOk"), "agy", t("hsFix")),
     step(2, authorized > 0, t("hsPhone"), authorized > 0 ? tr("hsPhoneOk", { n: authorized }) : t("hsPhoneTodo"), "phone", t("hsPhoneBtn")),
     step(3, started, t("hsStory"), started ? t("hsStoryOk") : t("hsStoryTodo"), "story", t("hsStoryBtn")),
   ].join("")}</ol>`;
@@ -966,6 +1083,35 @@ function autoResizeTextarea() {
   const maxH = Math.max(96, Math.round(window.innerHeight * 0.38));
   el.icInput.style.height = "auto";
   el.icInput.style.height = `${Math.min(el.icInput.scrollHeight + 2, maxH)}px`;
+}
+
+function attemptFor(channel, value) {
+  const key = "rp_attempt:" + channel;
+  try {
+    if (value === undefined) return JSON.parse(sessionStorage.getItem(key));
+    if (value) sessionStorage.setItem(key, JSON.stringify(value));
+    else sessionStorage.removeItem(key);
+  } catch (err) { return appState.lastAttempt; }
+}
+
+function readingKey() {
+  return "rp_read:" + appState.activeChannel + ":" + appState.viewMode;
+}
+
+function saveReading() {
+  if (!appState.data) return;
+  try { sessionStorage.setItem(readingKey(), String(el.storyViewport.scrollTop)); } catch (err) {}
+}
+window.addEventListener("pagehide", saveReading);
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveReading(); });
+
+function resumeReading() {
+  let top = null;
+  try { top = sessionStorage.getItem(readingKey()); } catch (err) {}
+  const key = readingKey();
+  requestAnimationFrame(() => {
+    if (key === readingKey()) el.storyViewport.scrollTop = top === null ? el.storyViewport.scrollHeight : Number(top);
+  });
 }
 
 function scrollToBottom() {
@@ -1046,6 +1192,13 @@ function renderRail(data) {
   const sysName = (s) => (s === "coc7" ? "CoC 7e" : s === "dnd5e" ? "D&D 5e" : "");
   el.railCampaignList.innerHTML = camps.map((c) => {
     const parts = [];
+    if (c.jobStatus === "running") parts.push("◌ " + t("thinkingRp"));
+    if (c.jobStatus === "failed") parts.push("⚠ " + t("errTitle"));
+    if (c.jobStatus === "done") {
+      const key = "rp_seen:" + c.id;
+      if (c.id === appState.activeChannel) lsSet(key, String(c.updatedAt));
+      else if (lsGet(key, "") !== String(c.updatedAt)) parts.push("✓ " + t("newContent"));
+    }
     if (sysName(c.rulesystem)) parts.push(sysName(c.rulesystem));
     if (c.forkedFrom && c.forkedFrom.turn != null) parts.push(`${t("fork")} · T${c.forkedFrom.turn}`);
     if (c.id === appState.activeChannel) {
@@ -1071,10 +1224,20 @@ function renderRail(data) {
 
 function switchChannelLocal(next) {
   if (!next) return;
+  saveReading();
   saveDraftNow();
   appState.activeChannel = next;
   lsSet("rp_active_channel", next);
   restoreDraft(next);
+}
+
+function syncStoryJob(data) {
+  stopProgressLoops();
+  appState.isSending = Boolean(data.server.isRunning);
+  appState.pendingIcText = "";
+  appState.turnStartMs = data.server.turnStartedAt || null;
+  el.sendBtn.disabled = appState.isSending;
+  if (appState.isSending) startProgressLoops();
 }
 
 async function switchChannel(next) {
@@ -1082,11 +1245,12 @@ async function switchChannel(next) {
   try {
     const json = await apiPost("/api/channel", { channel: next });
     switchChannelLocal(next);
+    syncStoryJob(json);
     appState.data = json;
     appState.lastSignature = _oc(json.server, (s) => s.stateTag) || appState.lastSignature;
     renderHeader(json);
     renderStory(json);
-    scrollToBottom();
+    resumeReading();
   } catch (err) {
     showToast(err.message);
     appState.activeChannel = prev;
@@ -1126,6 +1290,7 @@ function renderSwitchers(data) {
     el.modelSelect.innerHTML = modelHtml;
     el.modelSelect.__lastHtml = modelHtml;
   }
+  el.modelSelect.disabled = Boolean(data.server && data.server.engine && data.server.engine.fixedModel);
   el.modelSelect.value = selectedModel;
   if (el.modelSelect.value !== selectedModel) el.modelSelect.value = "";
   const curModel = models.find((m) => m.id === selectedModel);
@@ -1184,7 +1349,7 @@ function renderComposerMode(data) {
   if (el.execModeLabel) el.execModeLabel.textContent = execMode === "agent" ? t("execAgent") : t("execTavern");
   el.execModeBtn.classList.toggle("active", execMode === "agent");
   // 契约：远端设备不能把自己升级为 Agent 工具模式，入口只在电脑本机显示
-  el.execModeBtn.classList.toggle("hidden", !_oc(data.server, (s) => s.isLocalAdmin));
+  el.execModeBtn.classList.toggle("hidden", !_oc(data.server, (s) => s.isLocalAdmin) || _oc(data.server, (s) => s.engine && !s.engine.supportsAgent));
   el.execModeBtn.setAttribute("aria-pressed", execMode === "agent" ? "true" : "false");
   const lengthKey = { rich: "lengthRich", epic: "lengthEpic", standard: "lengthStandard" }[lengthMode] || "lengthEpic";
   if (el.lengthModeLabel) el.lengthModeLabel.textContent = t(lengthKey);
@@ -1310,6 +1475,12 @@ function renderStatusShortcutPanel(data) {
 }
 
 function renderHeader(data) {
+  // The server exposes one live RP workspace. Local chats stay independent.
+  const liveId = data.server.activeCampaignId;
+  if (isRpChannel() && liveId && appState.activeChannel !== liveId &&
+      (data.campaigns || []).some(c => c.id === liveId)) {
+    switchChannelLocal(liveId);
+  }
   const fm = _oc(data.currentState, (_v82) => _v82.frontmatter) || {};
   const dmFm = _oc(data.dmOutput, (_v83) => _v83.frontmatter) || {};
   const pcObj = getActivePc(data);
@@ -1336,7 +1507,7 @@ function renderHeader(data) {
     const charCount = (_oc(data.characters, (_v1) => _oc(_v1.pcs, (_v2) => _v2.length)) || 0) + (_oc(data.characters, (_v3) => _oc(_v3.npcs, (_v4) => _v4.length)) || 0);
     el.timeText.textContent = `${t("tabChars")} ${charCount} · ${t("tabWorld")} ${_oc(data.world, (_v5) => _v5.length) || 0}`;
   }
-  document.title = `${el.locationText.textContent} · ${t("appName")}`;
+  if (!hidingWindow) document.title = `${el.locationText.textContent} · ${t("appName")}`;
 
   if (isRpChannel() && pcObj && el.statusShortcutBtn) {
     el.statusShortcutBtn.classList.remove("hidden");
@@ -1372,6 +1543,7 @@ function cleanDisplayMarkdown(md) {
   if (!md) return "";
   return String(md)
     .replace(/\r\n/g, "\n")
+    .replace(/^# 📜 (?:Active Session Log|セッション記録)\n+((?:Workspace shell initialized \(Turn 0\)\. Import your character cards or start a new session to begin writing\.|準備ができました。キャラクターカードを読み込むか、新しいセッションを始めましょう。))(?=\n|$)/, t("storyStart"))
     .replace(/^#\s*📜\s*当前章节实录[^\n]*\n*/gm, "")
     .replace(/^#\s*🎭\s*DM\s*回合输出[^\n]*\n*/gm, "")
     .replace(/^>\s*无论你使用聊天窗交流[^\n]*\n?/gm, "")
@@ -1618,7 +1790,7 @@ function renderDirectChatStream(data, blocks) {
 }
 
 function buildTurnFooterHtml(data, campId, turn) {
-  if (turn < 1 || appState.isSending || _oc(data.server, (_v113) => _v113.isRunning)) return "";
+  if (turn < 1 || data.server.lastError || appState.isSending || _oc(data.server, (_v113) => _v113.isRunning)) return "";
   const st = _oc(data.server, (_v114) => _v114.lastTurnStats);
   let statText = tr("turnDone", { n: turn });
   if (st && st.turn === turn) {
@@ -1976,7 +2148,7 @@ function renderStory(data) {
 
   _oc(document.getElementById("retryFailedBtn"), (_v163) => _v163.addEventListener("click", async () => {
     try {
-      const json = await apiPost("/api/retry", {});
+      const json = await apiPost("/api/retry", { jobId: data.server.lastFailedJob && data.server.lastFailedJob.id });
       appState.data = json;
       appState.lastSignature = _oc(json.server, (_v164) => _v164.stateTag) || "";
       appState.isSending = Boolean(_oc(json.server, (_v165) => _v165.isRunning));
@@ -2039,7 +2211,7 @@ const drawer = createDrawerController({
   },
   getModelSource: () => getModelSource(appState.data),
   onStateUpdate: (json, nextChannel, shouldScroll) => {
-    if (nextChannel) switchChannelLocal(nextChannel);
+    if (nextChannel) { switchChannelLocal(nextChannel); syncStoryJob(json); }
     appState.data = json;
     appState.lastSignature = _oc(json.server, (_v174) => _v174.stateTag) || "";
     renderHeader(json);
@@ -2079,7 +2251,9 @@ function openDrawerTab(tabName) {
 }
 
 async function refreshState(shouldScroll = false, onlyIfChanged = false) {
-  const sigParam = onlyIfChanged && appState.lastSignature ? `?sig=${encodeURIComponent(appState.lastSignature)}` : "";
+  const channelAtStart = appState.activeChannel;
+  const receipt = attemptFor(channelAtStart);
+  const sigParam = receipt ? "?receipt=" + encodeURIComponent(receipt.id) : onlyIfChanged && appState.lastSignature ? `?sig=${encodeURIComponent(appState.lastSignature)}` : "";
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25000);
   let res;
@@ -2096,6 +2270,17 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   }
   if (!json.ok) throw new Error(json.error || t("stateLoadFailed"));
 
+  if (channelAtStart !== appState.activeChannel) return;
+  if (json.accepted && receipt && (attemptFor(channelAtStart) || {}).id === receipt.id) {
+    attemptFor(channelAtStart, null);
+    appState.lastAttempt = null;
+    const current = [channelAtStart, el.icInput.value.trim(), isRpChannel() ? el.oocInput.value.trim() : ""].join("\u0000");
+    if (current === receipt.fingerprint) {
+      clearDraft(channelAtStart);
+      el.icInput.value = el.oocInput.value = "";
+      autoResizeTextarea();
+    }
+  }
   if (json.unchanged) {
     if (_oc(json.server, (_v177) => _v177.isRunning) && !appState.pollTimer) {
       appState.isSending = true;
@@ -2127,7 +2312,9 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
     el.sendBtn.disabled = false;
   }
 
-  const nearBottom = scrollLatest ? scrollLatest.isNearBottom() : true;
+  const readingTop = el.storyViewport.scrollTop;
+  const live = wasRunning && !nowRunning && el.storyContainer.querySelector(".live-card");
+  const liveTop = live && live.getBoundingClientRect().top;
   renderHeader(json);
   renderStory(json);
   if (el.homeOverlayBackdrop && !el.homeOverlayBackdrop.classList.contains("hidden")) {
@@ -2140,11 +2327,20 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   if (!el.sheetBackdrop.classList.contains("hidden")) {
     drawer.render(appState.activeTab);
   }
-  // 停在底部才自动跟随；用户往上翻看时只提示“有新内容”
-  if (shouldScroll || (nearBottom && (nowRunning || wasRunning))) {
-    scrollToBottom();
-  } else if (scrollLatest) {
-    scrollLatest.markNew();
+  if (shouldScroll) {
+    resumeReading();
+  } else {
+    // Replacing live output with the final card must not move the reader.
+    let target = readingTop;
+    // Latest-only replaces the previous turn. If the old offset disappeared,
+    // keep the visible passage at the same height relative to the live card.
+    if (live && appState.viewMode === "latest" && !json.server.lastError &&
+        readingTop > el.storyViewport.scrollHeight - el.storyViewport.clientHeight) {
+      const card = el.storyContainer.querySelector(".story-card:not(.player-bubble):not(.prologue-card)");
+      if (card) target = el.storyViewport.scrollTop + card.getBoundingClientRect().top - liveTop;
+    }
+    el.storyViewport.scrollTop = target;
+    if (scrollLatest && (wasRunning || nowRunning)) scrollLatest.markNew();
   }
   const urlsSig = JSON.stringify(_oc(json.server, (s) => s.urls) || []);
   if (appState.lastUrlsSig && urlsSig !== appState.lastUrlsSig && el.connectModalBackdrop && !el.connectModalBackdrop.classList.contains("hidden")) {
@@ -2153,17 +2349,35 @@ async function refreshState(shouldScroll = false, onlyIfChanged = false) {
   appState.lastUrlsSig = urlsSig;
 }
 
+let progressPending = false;
+let reconnecting = false;
+async function pollProgress() {
+  if (progressPending) return;
+  const timer = appState.pollTimer;
+  progressPending = true;
+  try {
+    await refreshState(false, true);
+    if (timer === appState.pollTimer) reconnecting = false;
+  } catch (err) {
+    if (timer === appState.pollTimer) reconnecting = true;
+  } finally {
+    progressPending = false;
+  }
+}
+
 function startProgressLoops() {
   stopProgressLoops();
   appState.tickTimer = setInterval(() => {
     const span = document.getElementById("elapsedSec");
-    if (span && appState.turnStartMs) {
+    const sub = document.querySelector("#thinkingCard .tc-sub");
+    if (sub) sub.textContent = t(reconnecting ? "reconnecting" : "thinkingSub");
+    if (span && reconnecting) span.textContent = "…";
+    else if (span && appState.turnStartMs) {
       span.textContent = `${Math.max(0, Math.floor((Date.now() - appState.turnStartMs) / 1000))}s`;
     }
   }, 1000);
-  appState.pollTimer = setInterval(() => {
-    refreshState(false, true).catch(() => {});
-  }, 1200);
+  reconnecting = false;
+  appState.pollTimer = setInterval(pollProgress, 1200);
 }
 
 function stopProgressLoops() {
@@ -2191,16 +2405,16 @@ async function submitMessage() {
   const channel = appState.activeChannel;
   const fingerprint = `${channel}\u0000${icText}\u0000${isRpChannel() ? oocText : ""}`;
   // 同一条内容重试时沿用原 clientMsgId，服务端据此去重，不会重复生成
-  const last = appState.lastAttempt;
+  const last = attemptFor(channel) || appState.lastAttempt;
   const clientMsgId = last && last.fingerprint === fingerprint ? last.id : newClientMsgId();
   appState.lastAttempt = { id: clientMsgId, fingerprint };
+  attemptFor(channel, appState.lastAttempt);
 
   appState.isSending = true;
   appState.pendingIcText = isRpChannel() ? (icText || (oocText ? `(OOC) ${oocText}` : "")) : icText;
   appState.turnStartMs = Date.now();
   el.sendBtn.disabled = true;
   renderStory(appState.data);
-  scrollToBottom();
 
   try {
     const endpoint = isRpChannel() ? "/api/turn" : "/api/chat";
@@ -2212,6 +2426,7 @@ async function submitMessage() {
 
     // 受理成功才清空本会话草稿
     appState.lastAttempt = null;
+    attemptFor(channel, null);
     rememberSent(channel, icText);
     if (appState.activeChannel === channel) {
       el.icInput.value = "";
@@ -2221,22 +2436,24 @@ async function submitMessage() {
     clearDraft(channel);
     if (json.duplicate) showToast(t("toastDuplicate"));
     if (json.duplicate && !json.campaigns) {
-      await refreshState(true).catch(() => {});
+      await refreshState(false).catch(() => {});
       return;
     }
     appState.data = json;
     appState.lastSignature = _oc(json.server, (_v186) => _v186.stateTag) || "";
     appState.turnStartMs = _oc(json.server, (_v187) => _v187.turnStartedAt) || appState.turnStartMs;
-    renderHeader(json);
-    renderStory(json);
-    scrollToBottom();
-    if (_oc(json.server, (_v188) => _v188.isRunning)) {
-      startProgressLoops();
-    } else {
+    const running = Boolean(json.server && json.server.isRunning);
+    if (running) startProgressLoops();
+    else {
+      stopProgressLoops();
       appState.isSending = false;
       appState.pendingIcText = "";
+      appState.turnStartMs = null;
       el.sendBtn.disabled = false;
     }
+    renderHeader(json);
+    renderStory(json);
+    if (scrollLatest) scrollLatest.markNew();
   } catch (err) {
     showToast(err.network ? t("toastNetLost") : err.message);
     appState.isSending = false;
@@ -2854,7 +3071,7 @@ function bindEvents() {
   el.sendBtn.addEventListener("click", submitMessage);
 
   // 交互增强（ux.js）：回到最新、卡片操作菜单、输入历史、快捷键、焦点不跑出弹窗
-  scrollLatest = setupScrollLatest(el.storyViewport, el.storyViewport);
+  scrollLatest = setupScrollLatest(el.storyViewport, document.querySelector(".top-actions"));
   setupCardMenu(el.storyContainer, {
     copyText: (txt) => copyText(txt, "copiedText"),
     reuseText: (txt) => insertIntoInput(txt, true),

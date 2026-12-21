@@ -2,7 +2,7 @@
  * In-app dialogs (native confirm and prompt are blocked inside IDE webviews),
  * card action menus, quick replies, scroll-to-latest and keyboard shortcuts.
  * Kept apart from app.js so later features can plug in here. Strict ES2018. */
-import { t } from "/i18n.js?v=4.1.0-book";
+import { t } from "/i18n.js?v=4.2.0";
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -340,10 +340,11 @@ export function setupCardMenu(container, opts) {
 export function setupScrollLatest(viewport, host) {
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.className = "scroll-latest hidden";
+  btn.className = "tb-btn scroll-latest hidden";
   btn.id = "scrollLatestBtn";
   btn.innerHTML = icon("i-chev-down") + '<span class="sl-text"></span><span class="sl-dot" aria-hidden="true"></span>';
-  (host || viewport.parentNode).appendChild(btn);
+  const parent = host || viewport.parentNode;
+  parent.insertBefore(btn, parent.firstChild);
   const state = { away: false, unseen: false };
 
   function distance() {
@@ -354,10 +355,11 @@ export function setupScrollLatest(viewport, host) {
     btn.classList.toggle("has-new", state.unseen);
     const label = state.unseen ? t("newContent") : t("backToLatest");
     btn.querySelector(".sl-text").textContent = label;
+    btn.title = label;
     btn.setAttribute("aria-label", label);
   }
   function update() {
-    const away = distance() > Math.max(200, viewport.clientHeight * 0.75);
+    const away = distance() > (state.unseen ? 8 : Math.max(200, viewport.clientHeight * 0.75));
     if (away !== state.away) {
       state.away = away;
       if (!away) state.unseen = false;
@@ -382,12 +384,9 @@ export function setupScrollLatest(viewport, host) {
   });
   render();
   return {
-    isNearBottom() {
-      return distance() < 140;
-    },
     markNew() {
-      if (!state.away) return;
-      state.unseen = true;
+      state.unseen = distance() > 8;
+      update();
       render();
     },
     refresh() {

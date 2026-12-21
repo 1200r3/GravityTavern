@@ -93,8 +93,11 @@ export function createDeviceManager(devicesFilePath) {
   function lookup(id) {
     const entry = pendingRequests.get(id);
     if (!entry) return null;
-    const ttl = entry.status === "pending" ? 600000 : 30000;
-    if (Date.now() - entry.updatedAt < ttl) return entry;
+    // A suspended mobile tab may not poll immediately after approval.
+    // Once claimed, retain only the short response-retry window.
+    const unclaimed = entry.status === "approved" && !entry.claimedAt;
+    const ttl = entry.status === "pending" || unclaimed ? 600000 : 30000;
+    if (Date.now() - (entry.claimedAt || entry.updatedAt) < ttl) return entry;
     pendingRequests.delete(id);
     return null;
   }
@@ -128,7 +131,10 @@ export function createDeviceManager(devicesFilePath) {
     const ua = String(req.headers["user-agent"] || "").slice(0, 180);
     const [pid, proof] = (cookies.lrp_pending || "").split(".");
     const previous = lookup(pid);
-    if (previous && previous.secret === proof && previous.status !== "denied") return previous;
+    if (previous && previous.secret === proof && previous.status !== "denied") {
+      if (previous.status === "approved") previous.claimedAt ||= Date.now();
+      return previous;
+    }
 
     const id = `req_${crypto.randomBytes(6).toString("hex")}`;
     const secret = crypto.randomBytes(12).toString("hex");
@@ -245,6 +251,7 @@ export function createDeviceManager(devicesFilePath) {
     if (!pending || pending.secret !== secret) {
       return { status: "unknown" };
     }
+    if (pending.status === "approved") pending.claimedAt ||= Date.now();
     return {
       status: pending.status === "saving" ? "pending" : pending.status,
       issuedRawToken: pending.status === "approved" ? pending.issuedRawToken : null,

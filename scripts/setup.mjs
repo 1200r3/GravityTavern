@@ -17,7 +17,7 @@ import readline from "node:readline/promises";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { generateAppIcons } from "./gen-icon.mjs";
-import { runDoctorChecks } from "../web/doctor.mjs";
+import { resolveAgyBinary } from "../web/agy.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -151,20 +151,28 @@ async function createDesktopShortcut(rootDir, { icoPath, svgPath, customDir = nu
   return desktopEntryPath;
 }
 
-async function promptInteractiveCliAuth(doctor) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) return;
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const postCheck = doctor;
-    if (postCheck.agy?.ok && postCheck.authStatus === "required") {
-      const ans = await rl.question("\n[?] 检测到 agy CLI 尚未登录 Google 账号，是否现在在当前窗口运行 `agy login` 完成授权登录？(Y/n): ");
-      if (!ans.trim() || /^y(es)?$/i.test(ans.trim())) {
-        spawnSync(postCheck.agy.bin, ["login"], { stdio: "inherit" });
-      }
-    }
-  } finally {
-    rl.close();
+function checkLogin() {
+  const bin = resolveAgyBinary();
+  // Do not read account details, enumerate models or wait for quota during setup.
+  const result = bin && spawnSync(bin, ["login", "--status"], {
+    stdio: "ignore", timeout: 8000, windowsHide: true
+  });
+  const status = result?.status;
+  return { agy: { bin, ok: !!bin && !result.error }, authStatus:
+    status === 0 ? "verified" : status === 1 ? "required" : "unknown" };
+}
+
+async function confirmAction(question) {
+  if (process.platform === "win32") {
+    const dialog = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      "Add-Type -AssemblyName System.Windows.Forms; if ([Windows.Forms.MessageBox]::Show($env:GT_DIALOG,'GravityTavern','YesNo','Question') -eq 'Yes') { exit 0 }; exit 1"],
+      { env: { ...process.env, GT_DIALOG: question }, windowsHide: true });
+    if (!dialog.error) return dialog.status === 0;
   }
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try { return /^y(es)?$/i.test((await rl.question(question + " (y/N) ")).trim()); }
+  finally { rl.close(); }
 }
 
 async function main() {
@@ -200,29 +208,35 @@ async function main() {
     console.log("[3/4] 已跳过桌面快捷方式创建 (--no-shortcut)");
   }
 
-  if (args.installAgy && process.platform === "win32") {
-    const preDoc = await runDoctorChecks({ skipPortCheck: true });
-    if (!preDoc.agy?.bin && !process.env.AGY_BIN) {
-      spawnSync(
-        "powershell.exe",
-        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"],
-        { stdio: "inherit" }
-      );
+  if (process.env.GT_ENGINE === "api") {
+    const { apiConfig } = await import("../web/api-engine.mjs");
+    apiConfig();
+    console.log("[4/4] API · configuration only, credentials unverified");
+  } else {
+    let doc = checkLogin();
+    const interactive = !args.noLaunch && !args.noShortcut;
+    if (!doc.agy.bin && !process.env.AGY_BIN && process.platform === "win32") {
+      if (args.installAgy) {
+        spawnSync(
+          "powershell.exe",
+          ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"],
+          { stdio: "inherit" }
+        );
+        doc = checkLogin();
+      }
     }
-  }
+    if (!doc.agy?.ok && (args.noLaunch || doc.agy.bin)) {
+      console.warn(doc.agy?.bin
+        ? "CLI 启动失败，请检查 agy --version、执行权限和安全软件，再重新检测。"
+        : "未找到 CLI。已安装请检查 PATH 或 AGY_BIN 并重启。未安装请访问 https://antigravity.google/docs/getting-started/?tab=cli");
+    } else if (interactive && doc.authStatus === "required" && await confirmAction("未检测到有效登录，是否打开反重力官方登录？")) {
+      spawnSync(doc.agy.bin, ["login"], { stdio: "inherit" });
+      doc = checkLogin();
+    }
 
-  let doc = await runDoctorChecks({ skipPortCheck: true });
-  if (!doc.agy?.ok) {
-    console.warn(doc.agy?.bin
-      ? "CLI 启动失败，请检查 agy --version、执行权限和安全软件，再重新检测。"
-      : "未找到 CLI。已安装请检查 PATH 或 AGY_BIN 并重启。未安装请访问 https://antigravity.google/docs/getting-started/?tab=cli");
-  } else if (doc.authStatus === "required") {
-    await promptInteractiveCliAuth(doc);
-    doc = await runDoctorChecks({ skipPortCheck: true });
+    const login = doc.authStatus === "verified" ? "已授权" : doc.authStatus === "required" ? "待登录" : "暂未确认，可先打开本机酒馆";
+    console.log(`[4/4] 环境体检完成: Node ${process.version} | agy=${doc.agy.ok ? "已安装" : "未就绪"} | 登录=${login}`);
   }
-
-  const login = doc.authStatus === "verified" ? "已授权" : doc.authStatus === "required" ? "待登录" : "暂未确认，可先打开本机酒馆";
-  console.log(`[4/4] 环境体检完成: Node ${doc.node.version} | agy=${doc.agy.ok ? "已安装" : "未就绪"} | 登录=${login}`);
   console.log("======================================================");
 
   if (!args.noLaunch) {

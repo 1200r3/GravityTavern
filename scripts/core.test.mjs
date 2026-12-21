@@ -9,7 +9,7 @@ import { createDeviceManager } from "../web/devices.mjs";
 import { renderQrSvg } from "../web/qr.mjs";
 import { networkUrls, createAddressPicker, decideRequest, trustedRequest } from "../web/lan.mjs";
 import { createProbes } from "../web/probes.mjs";
-import { parseMarkdownWithFrontmatter } from "../web/workspace.mjs";
+import { parseAndApplyRpOutput, parseMarkdownWithFrontmatter } from "../web/workspace.mjs";
 import { detectJsonKind } from "../web/imports.mjs";
 import { rollNdX } from "../web/trpg.mjs";
 import { verifyBrowserSyntax, verifyCleanReleaseTree } from "./build-release.mjs";
@@ -243,4 +243,39 @@ test("release verification rejects custom files even under bundled preset names"
     await writeFile(join(dir, name), JSON.stringify({ systemPrompt: "synthetic private text" }));
     await assert.rejects(verifyCleanReleaseTree(dir), /privacy check FAILED/);
   }
+});
+
+test("a sleeping phone can collect approval once awake, without extending the retry window", async t => {
+  const m = createDeviceManager(join(await scratch(t), "devices.json"));
+  const p = m.getOrCreatePendingForRequest(phone());
+  await m.approvePending(p.id, { permanent: false });
+  p.updatedAt -= 90000;
+  assert.equal(m.pollPendingStatus(p.id, "wrong").status, "unknown");
+  assert.equal(m.pollPendingStatus(p.id, p.secret).status, "approved");
+  p.claimedAt -= 31000;
+  assert.equal(m.pollPendingStatus(p.id, p.secret).status, "unknown");
+});
+
+test("a locked log retries file replacement, and persistent failure restores the prior reply", async t => {
+  const root = await scratch(t);
+  const io = (await import("node:fs/promises")).default;
+  const rename = io.rename;
+  const log = join(root, "sessions/logs/active_session.md");
+  const reply = join(root, "turns/dm_output.md");
+  let locks = 2;
+  io.rename = async (src, dst) => {
+    if (dst === log && locks-- > 0) throw Object.assign(Error("busy"), { code: "EPERM" });
+    return rename(src, dst);
+  };
+  try {
+    await parseAndApplyRpOutput(root, { nextTurn: 1, playerSummary: "one", rawReply: "first" });
+    const saved = await readFile(reply, "utf8");
+    assert.match(saved, /first/);
+    const history = await readFile(log, "utf8");
+    assert.equal(history.split("first").length, 2);
+    locks = 20;
+    await assert.rejects(parseAndApplyRpOutput(root, { nextTurn: 2, playerSummary: "two", rawReply: "second" }), /未能保存/);
+    assert.equal(await readFile(reply, "utf8"), saved);
+    assert.equal(await readFile(log, "utf8"), history);
+  } finally { io.rename = rename; }
 });

@@ -1077,15 +1077,11 @@ html[data-bg="image"] .top-bar, html[data-bg="image"] .composer-wrap { backgroun
 }
 .card-menu-backdrop.is-sheet .card-menu-item { min-height: 48px; font-size: 15px; }
 
-.story-viewport > .scroll-latest {
-  position: -webkit-sticky; position: sticky; bottom: 12px; z-index: 6;
-  display: flex; align-items: center; gap: 6px; width: -webkit-max-content; width: max-content;
-  height: 36px; margin: -36px 2px 0 auto; padding: 0 14px 0 10px;
-  border: 1px solid var(--border-strong); border-radius: var(--r-pill);
-  background: var(--bg-elevated); color: var(--text); font-size: 13px; box-shadow: var(--shadow-sm);
+.top-actions .scroll-latest.hidden { display: none; }
+@media (max-width: 700px) {
+  .scroll-latest .sl-text { display: none; }
+  .scroll-latest .sl-dot { position: absolute; top: 6px; right: 6px; }
 }
-.story-viewport > .scroll-latest.hidden { display: none; }
-.scroll-latest .icon { width: 16px; height: 16px; }
 .scroll-latest .sl-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .scroll-latest.has-new { border-color: var(--accent-line); color: var(--accent); }
 .scroll-latest.has-new .sl-dot { display: inline-block; }
@@ -1156,3 +1152,12 @@ html[data-paragraph="book"]:lang(ja) .story-card:not(.player-bubble) > p.dialogu
 html[data-paragraph="book"]:lang(ja)[data-font="auto"] .story-card:not(.player-bubble) > p { font-family: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif; }
 html[data-paragraph="book"]:lang(en) .story-card:not(.player-bubble) > p { line-height: calc(1.65 * var(--lh-scale)); hyphens: auto; }
 html[data-paragraph="book"]:lang(en)[data-font="auto"] .story-card:not(.player-bubble) > p { font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; }
+
+.pair-terminal { font-size: 13px; line-height: 1.6; color: var(--text-muted); }
+.pair-terminal div { display:flex; gap:8px 14px; flex-wrap:wrap; margin:6px 0; }
+.pair-terminal code { padding:2px 6px; border-radius:5px; background:var(--bg-hover); color:var(--accent); font-weight:700; }
+
+#hostTools { padding:14px 0; border-top:1px solid rgba(150,145,145,.24); }
+#hostTools .info-sub { margin:5px 0 10px; }
+.host-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.host-actions button { min-width:56px; min-height:36px; }

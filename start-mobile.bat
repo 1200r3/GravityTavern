@@ -2,6 +2,7 @@
 chcp 65001 >nul
 title Local-RP Nightlight Tavern
 cd /d "%~dp0"
+set "GT_CONSOLE_LAUNCH=1"
 set "NODE_EXE=node"
 where node >nul 2>&1
 if errorlevel 1 if exist "C:\Program Files\nodejs\node.exe" set "NODE_EXE=C:\Program Files\nodejs\node.exe"

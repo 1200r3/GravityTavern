@@ -9,7 +9,7 @@ import http from "node:http";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { probes } from "./probes.mjs";
+import { createEngine } from "./engine.mjs";
 import { networkUrls, createAddressPicker, decideRequest, trustedRequest } from "./lan.mjs";
 import crypto from "node:crypto";
 import readline from "node:readline";
@@ -17,12 +17,6 @@ import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import {
-  FALLBACK_MODELS,
-  resolveAgyBinary,
-  buildFallbackCapabilities,
-  executeAgyWithRetry,
-} from "./agy.mjs";
 import {
   parseMarkdownWithFrontmatter,
   safeReadFile,
@@ -39,6 +33,7 @@ import {
   readSessionArchiveTurns,
   buildPlayerInputMarkdown,
   snapshotLiveCampaignToDir,
+  stageStory, publishStory,
   restoreCampaignFromDirToLive,
   initNewCampaignFiles,
   parseAndApplyRpOutput,
@@ -66,7 +61,6 @@ import {
 import { createDeviceManager, isLoopbackRequest } from "./devices.mjs";
 import { importSillyTavernBuffer, readPresetsDir } from "./imports.mjs";
 import { renderQrSvg, renderQrTerminal } from "./qr.mjs";
-import { runDoctorChecks } from "./doctor.mjs";
 import { readLocalManifest, checkRemoteUpdate, applySafeUpdate } from "../scripts/update.mjs";
 import {
   buildTurnPrompt,
@@ -80,6 +74,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "..");
 const PUBLIC_DIR = path.join(__dirname, "public");
+let desktop = null;
 const manifest = await readLocalManifest(ROOT_DIR);
 const APP_VERSION = manifest.version;
 
@@ -124,6 +119,11 @@ const MIME_TYPES = {
 
 const DICE_EXPR_RE = /^\s*(\d*)d(\d+)([+-]\d+)?\s*$/i;
 
+// Chat and archive edit the live workspace. RP model calls have their own files.
+const stories = new Map();
+const busy = id => Boolean(stories.get(id)?.activeJobId);
+const activeBusy = () => busy(getActiveCampaign()?.id);
+const anyBusy = () => [...stories.values()].some(job => job.activeJobId);
 let turnLock = false;
 let turnStartedAt = null;
 let turnPurpose = null; // "rp" | "chat"
@@ -198,62 +198,11 @@ let cachedChats = loadChatsMeta();
 let cachedCampaigns = loadCampaignsMeta();
 let cachedBookmarks = loadBookmarksMeta();
 
-const initialAgyBin = resolveAgyBinary();
-let agyCaps = buildFallbackCapabilities(initialAgyBin);
-let availableModels = [...FALLBACK_MODELS];
-let modelSource = "fallback";
-let lastScan = Date.now();
-let scanId = 0;
-let loginRequired = false;
-let modelIssue = null;
-
-function cliIssue() {
-  if (!agyCaps.bin) return process.env.AGY_BIN ? "AGY_BIN_INVALID" : "CLI_NOT_FOUND";
-  if (agyCaps.probeError) {
-    const error = agyCaps.probeError;
-    if (/超时|ETIMEDOUT/i.test(error)) return "CLI_TIMEOUT";
-    return (error.match(/EACCES|EPERM|ENOENT|ENOEXEC|EINVAL|exit -?\d+/i) || ["CLI_PROBE_FAILED"])[0];
-  }
-  return loginRequired ? "LOGIN_REQUIRED" : modelIssue;
-}
-
-async function refreshModels(bin, force = false) {
-  const id = scanId;
-  const result = await probes.models(bin, force);
-  if (id !== scanId) return;
-  availableModels = result.value;
-  modelSource = result.source;
-  modelIssue = result.failure ? "MODELS_UNAVAILABLE" : null;
-  if (result.required) loginRequired = true;
-}
-
-async function scanCli(bin, force = false) {
-  const id = ++scanId;
-  lastScan = Date.now();
-  let caps;
-  try {
-    caps = await probes.capabilities(bin, force);
-  } catch (err) {
-    caps = { ...buildFallbackCapabilities(null), bin, probeError: err.code || "CLI_PROBE_FAILED" };
-  }
-  if (id !== scanId) return;
-  if (bin !== agyCaps.bin) loginRequired = false;
-  agyCaps = caps;
-  if (caps.available) await refreshModels(bin, force);
-  else {
-    availableModels = [...FALLBACK_MODELS];
-    modelSource = "fallback";
-  }
-}
-
-function checkNewInstallation() {
-  if (agyCaps.bin || Date.now() - lastScan < 5000) return;
-  lastScan = Date.now();
-  const bin = resolveAgyBinary();
-  if (bin) scanCli(bin).catch(() => {});
-}
-
-if (initialAgyBin) scanCli(initialAgyBin).catch(() => {});
+const engine = createEngine();
+delete process.env.GT_API_KEY;
+// Keep the user's CLI model and execution preference intact across API launches.
+function currentModel() { return engine.fixedModel || cachedSession.selectedModel; }
+function currentMode() { return engine.supportsAgent ? cachedSession.executionMode : "tavern"; }
 
 function loadSessionMeta() {
   try {
@@ -493,6 +442,15 @@ async function collectWorkspaceState(req = null) {
 
   const publicModules = modules.map(({ rawBody, raw, ...rest }) => rest);
   const devSnap = deviceManager.getSnapshot();
+  const selected = cachedSession.activeChannel || activeCampaign?.id;
+  const story = !turnLock && selected === activeCampaign?.id ? stories.get(selected) : null;
+  const showFailure = !lastFailedJob || lastFailedJob.channelId === selected;
+  const current = story || { turnStartedAt, turnPurpose, pendingText, liveStreamText, activeJobId, lastTurnStats,
+    lastError: showFailure ? lastError : null, lastFailedJob: showFailure ? lastFailedJob : null };
+  const campaigns = cachedCampaigns.map(c => {
+    const job = stories.get(c.id);
+    return { ...c, jobStatus: job?.activeJobId ? "running" : job?.lastError ? "failed" : job?.done ? "done" : null };
+  });
   const isLocalAdmin = Boolean(req && isLoopbackRequest(req));
 
   const urls = getNetworkUrls(PORT);
@@ -518,14 +476,14 @@ async function collectWorkspaceState(req = null) {
     .update("\0")
     .update(JSON.stringify(cachedChats))
     .update("\0")
-    .update(JSON.stringify(cachedCampaigns))
+    .update(JSON.stringify(campaigns))
     .update("\0")
     .update(JSON.stringify(cachedBookmarks))
     .update("\0")
     .update(JSON.stringify(archives.map((a) => [a.filename, a.turnCount, a.sizeBytes])))
     .update("\0")
     .update(JSON.stringify(checkpoints))
-    .update(JSON.stringify([modelSource, availableModels, lastTurnStats, agyCaps.available, cliIssue(), activeJobId]))
+    .update(JSON.stringify([engine.id, engine.modelSource, engine.models, current.lastTurnStats, engine.available, engine.issue(), current.activeJobId]))
     .update("\0")
     .update(JSON.stringify(isLocalAdmin ? {
       pending: devSnap.pending.map((p) => [p.id, p.name, p.ip]),
@@ -534,8 +492,8 @@ async function collectWorkspaceState(req = null) {
     .digest("hex")
     .slice(0, 12);
 
-  const streamLen = liveStreamText ? liveStreamText.length : 0;
-  const stateTag = `${signature}|${turnLock ? 1 : 0}|${streamLen}|${cachedSession.selectedModel || ""}|${cachedSession.executionMode}|${cachedSession.lengthMode}|${lastError || ""}|${cachedSession.activeChannel || "rp:default"}`;
+  const streamLen = current.liveStreamText?.length || 0;
+  const stateTag = `${signature}|${turnLock ? 1 : 0}|${streamLen}|${currentModel() || ""}|${currentMode()}|${cachedSession.lengthMode}|${current.lastError || ""}|${cachedSession.activeChannel || "rp:default"}`;
 
   return {
     playerInput: {
@@ -556,10 +514,10 @@ async function collectWorkspaceState(req = null) {
     cocOccupations: Object.entries(COC_OCCUPATIONS).map(([key, v]) => ({ key, ...v })),
     cocDefaultSkills: COC_DEFAULT_SKILLS,
     dndClasses: Object.entries(DND_CLASSES).map(([key, v]) => ({ key, ...v })),
-    campaigns: cachedCampaigns,
+    campaigns,
     chats: cachedChats,
-    models: availableModels,
-    modelSource,
+    models: engine.models,
+    modelSource: engine.modelSource,
     devices: isLocalAdmin ? devSnap : null,
     server: {
       version: APP_VERSION,
@@ -568,25 +526,19 @@ async function collectWorkspaceState(req = null) {
       signature,
       stateTag,
       isLocalAdmin,
-      isRunning: turnLock,
-      turnStartedAt,
-      turnPurpose,
-      pendingText,
-      liveStreamText,
-      activeJobId,
-      lastTurnStats,
-      lastError,
-      lastFailedJob,
+      isRunning: Boolean(current.activeJobId || turnLock),
+      ...current,
       conversationId: activeCampaign?.conversationId || null,
       activeCampaignId: activeCampaign?.id || "rp:default",
       rulesystem: activeRulesystem,
       moduleId: activeModuleId,
       activePcKey: activePc?.key || null,
-      selectedModel: cachedSession.selectedModel || null,
-      executionMode: cachedSession.executionMode || "tavern",
+      selectedModel: currentModel() || null,
+      executionMode: currentMode() || "tavern",
       lengthMode: cachedSession.lengthMode || "epic",
       activeChannel: cachedSession.activeChannel || "rp:default",
-      agy: isLocalAdmin ? { ...agyCaps, issue: cliIssue(), windows: process.platform === "win32" } : { available: agyCaps.available, assumedFallback: agyCaps.assumedFallback },
+      engine: { id: engine.id, supportsAgent: engine.supportsAgent, fixedModel: Boolean(engine.fixedModel) },
+      agy: engine.status(isLocalAdmin), // v4.1 wire format
       urls,
       localUrl: `http://localhost:${PORT}`,
     },
@@ -685,19 +637,6 @@ function readJsonBody(req, maxBytes = 512 * 1024) {
   });
 }
 
-async function ensureAgyReady() {
-  if (!agyCaps.available) {
-    const bin = resolveAgyBinary();
-    const id = ++scanId;
-    const caps = await probes.capabilities(bin);
-    if (id === scanId) {
-      agyCaps = caps;
-      if (agyCaps.available) refreshModels(bin).catch(() => {});
-    }
-  }
-  return agyCaps.available;
-}
-
 async function enableWorldbookById(id) {
   const filePath = path.resolve(PATHS.worldDir, `${sanitizeSlug(id, "")}.md`);
   if (!filePath.startsWith(PATHS.worldDir + path.sep) || !fs.existsSync(filePath)) return;
@@ -735,7 +674,7 @@ function startChatBackgroundJob({ thread, text, pcs, npcs, world, filesHint }) {
 
   (async () => {
     try {
-      const useTavern = cachedSession.executionMode !== "agent";
+      const useTavern = currentMode() !== "agent";
       const beforeSnap = await snapshotEditableMdFiles();
       let responseText = "";
       let usage = null;
@@ -751,31 +690,29 @@ function startChatBackgroundJob({ thread, text, pcs, npcs, world, filesHint }) {
           worldbooks: world,
           rawSummary,
         });
-        const resAgy = await executeAgyWithRetry({
-          agyCaps,
+        const generation = await engine.generate({
           cwd: ROOT_DIR,
           prompt,
           conversationId: null,
-          modelId: cachedSession.selectedModel,
-          disableSlashCommands: true,
+          modelId: currentModel(),
+          plainText: true,
           timeoutMs: TURN_TIMEOUT_MS,
           onClearConv: async () => {},
           onDelta: (txt) => {
             liveStreamText = cleanLiveDelta(txt);
           },
         });
-        usage = resAgy.usage;
-        elapsedMs = resAgy.elapsedMs;
-        const parsedFiles = await extractAndWriteFilesFromReply(ROOT_DIR, resAgy.responseText);
+        usage = generation.usage;
+        elapsedMs = generation.elapsedMs;
+        const parsedFiles = await extractAndWriteFilesFromReply(ROOT_DIR, generation.responseText);
         responseText = parsedFiles.cleanText;
       } else {
         const prompt = buildDirectChatPrompt(text, filesHint);
-        const resAgy = await executeAgyWithRetry({
-          agyCaps,
+        const generation = await engine.generate({
           cwd: ROOT_DIR,
           prompt,
           conversationId: thread.conversationId,
-          modelId: cachedSession.selectedModel,
+          modelId: currentModel(),
           timeoutMs: TURN_TIMEOUT_MS,
           onClearConv: async () => {
             thread.conversationId = null;
@@ -785,12 +722,12 @@ function startChatBackgroundJob({ thread, text, pcs, npcs, world, filesHint }) {
             liveStreamText = cleanLiveDelta(txt);
           },
         });
-        if (resAgy.newConversationId && resAgy.newConversationId !== thread.conversationId) {
-          thread.conversationId = resAgy.newConversationId;
+        if (generation.newConversationId && generation.newConversationId !== thread.conversationId) {
+          thread.conversationId = generation.newConversationId;
         }
-        responseText = resAgy.responseText;
-        usage = resAgy.usage;
-        elapsedMs = resAgy.elapsedMs;
+        responseText = generation.responseText;
+        usage = generation.usage;
+        elapsedMs = generation.elapsedMs;
       }
 
       const afterSnap = await snapshotEditableMdFiles();
@@ -800,8 +737,8 @@ function startChatBackgroundJob({ thread, text, pcs, npcs, world, filesHint }) {
         role: "assistant",
         text: responseText || (filesChanged.length ? "已更新档案文件。" : "（已完成处理）"),
         filesChanged,
-        model: cachedSession.selectedModel || null,
-        executionMode: cachedSession.executionMode,
+        model: currentModel() || null,
+        executionMode: currentMode(),
         usage,
         elapsedMs,
         timestamp: Date.now(),
@@ -829,29 +766,34 @@ function startChatBackgroundJob({ thread, text, pcs, npcs, world, filesHint }) {
   return jobId;
 }
 
-function startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw }) {
-  const jobId = `rp_${Date.now().toString(36)}`;
-  turnLock = true;
-  turnStartedAt = Date.now();
-  turnPurpose = "rp";
-  pendingText = icText || `(OOC) ${oocText}`;
-  liveStreamText = "";
-  activeJobId = jobId;
-  lastError = null;
-  lastFailedJob = null;
-
+async function startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw }) {
+  if (!camp || busy(camp.id)) throw Error("该故事已有一轮正在生成");
+  const jobId = "rp_" + crypto.randomUUID();
+  const model = currentModel();
+  const mode = currentMode();
+  const useTavern = mode !== "agent";
+  const lengthMode = cachedSession.lengthMode;
+  const campDir = getCampaignDir(camp.id);
+  const stage = await stageStory(ROOT_DIR, campDir, !useTavern);
+  const work = stage.work;
+  let conversation = camp.conversationId || null;
+  const job = {
+    activeJobId: jobId, turnStartedAt: Date.now(), turnPurpose: "rp",
+    pendingText: icText || "(OOC) " + oocText, liveStreamText: "",
+    lastTurnStats: null, lastError: null, lastFailedJob: null,
+  };
+  stories.set(camp.id, job);
   (async () => {
     try {
-      const useTavern = cachedSession.executionMode !== "agent";
       const [pcs, npcs, world, modules, presets] = await Promise.all([
-        readCharactersFromDir(PATHS.pcsDir, "pc"),
-        readCharactersFromDir(PATHS.npcsDir, "npc"),
+        readCharactersFromDir(path.join(work, "characters/pcs"), "pc"),
+        readCharactersFromDir(path.join(work, "characters/npcs"), "npc"),
         readWorldBooks(PATHS.worldDir),
         readModules(PATHS.modulesDir),
         readPresetsDir(PATHS.presetsDir),
       ]);
 
-      const stateParsed = parseMarkdownWithFrontmatter(await safeReadFile(PATHS.currentState, ""));
+      const stateParsed = parseMarkdownWithFrontmatter(await safeReadFile(path.join(work, "state/current_state.md"), ""));
       const rulesystem = camp?.rulesystem || stateParsed.frontmatter?.rulesystem || "narrative";
       const moduleId = camp?.moduleId || stateParsed.frontmatter?.module_id || null;
       const activeModule = moduleId ? modules.find((m) => m.id === moduleId) || null : null;
@@ -870,9 +812,9 @@ function startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw }) {
 
         const [rawState, rawSummary, rawActiveSession, styleGuide, mechanics] =
           await Promise.all([
-            safeReadFile(PATHS.currentState, ""),
-            safeReadFile(PATHS.summary, ""),
-            safeReadFile(PATHS.activeSession, ""),
+            safeReadFile(path.join(work, "state/current_state.md"), ""),
+            safeReadFile(path.join(work, "sessions/summary.md"), ""),
+            safeReadFile(path.join(work, "sessions/logs/active_session.md"), ""),
             safeReadFile(path.join(PATHS.rulesDir, "style-guide.md"), ""),
             safeReadFile(path.join(PATHS.rulesDir, "mechanics.md"), ""),
           ]);
@@ -892,71 +834,61 @@ function startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw }) {
           mechanics,
           preRolledD20: d20Str,
           preRolledD100: d100Str,
-          lengthMode: cachedSession.lengthMode,
+          lengthMode: lengthMode,
           rulesystem,
           activeModule,
           activePresets,
         });
 
-        const resAgy = await executeAgyWithRetry({
-          agyCaps,
-          cwd: ROOT_DIR,
+        const generation = await engine.generate({
+          cwd: work,
           prompt,
           conversationId: null,
-          modelId: cachedSession.selectedModel,
-          disableSlashCommands: true,
+          modelId: model,
+          plainText: true,
           timeoutMs: TURN_TIMEOUT_MS,
           onClearConv: async () => {},
           onDelta: (txt) => {
-            liveStreamText = cleanLiveDelta(txt);
+            job.liveStreamText = cleanLiveDelta(txt);
           },
         });
-        usage = resAgy.usage;
-        elapsedMs = resAgy.elapsedMs;
+        usage = generation.usage;
+        elapsedMs = generation.elapsedMs;
 
-        const applied = await parseAndApplyRpOutput(ROOT_DIR, {
+        const applied = await parseAndApplyRpOutput(work, {
           nextTurn,
           playerSummary: icText || `(OOC) ${oocText}`,
-          rawReply: resAgy.responseText,
+          rawReply: generation.responseText,
           npcs,
           pcs,
           activePcKey: activePc?.key || null,
         });
         stateApplied = Boolean(applied?.stateApplied);
       } else {
-        const prompt = buildTurnPrompt(nextTurn, camp, world, [...pcs, ...npcs], cachedSession.lengthMode, activeModule, activePresets);
-        const resAgy = await executeAgyWithRetry({
-          agyCaps,
-          cwd: ROOT_DIR,
+        const prompt = buildTurnPrompt(nextTurn, camp, world, [...pcs, ...npcs], lengthMode, activeModule, activePresets);
+        const generation = await engine.generate({
+          cwd: work,
           prompt,
-          conversationId: camp?.conversationId || null,
-          modelId: cachedSession.selectedModel,
+          conversationId: conversation,
+          modelId: model,
           timeoutMs: TURN_TIMEOUT_MS,
-          onClearConv: async () => {
-            if (camp) {
-              camp.conversationId = null;
-              await saveCampaignsMeta();
-            }
-          },
+          onClearConv: async () => { conversation = null; },
           onDelta: (txt) => {
-            liveStreamText = cleanLiveDelta(txt);
+            job.liveStreamText = cleanLiveDelta(txt);
           },
         });
-        usage = resAgy.usage;
-        elapsedMs = resAgy.elapsedMs;
+        usage = generation.usage;
+        elapsedMs = generation.elapsedMs;
 
-        if (resAgy.newConversationId && camp && resAgy.newConversationId !== camp.conversationId) {
-          camp.conversationId = resAgy.newConversationId;
-          camp.updatedAt = Date.now();
-          await saveCampaignsMeta();
-        }
+        if (generation.newConversationId) conversation = generation.newConversationId;
 
-        const afterDmRaw = await safeReadFile(PATHS.dmOutput, "");
-        if (afterDmRaw === prevDmRaw && resAgy.responseText.length > 40) {
-          const applied = await parseAndApplyRpOutput(ROOT_DIR, {
+        const afterDmRaw = await safeReadFile(path.join(work, "turns/dm_output.md"), "");
+        if (afterDmRaw === prevDmRaw) {
+          if (!generation.responseText.trim()) throw Error("未收到本轮正文");
+          const applied = await parseAndApplyRpOutput(work, {
             nextTurn,
             playerSummary: icText || `(OOC) ${oocText}`,
-            rawReply: resAgy.responseText,
+            rawReply: generation.responseText,
             npcs,
             pcs,
             activePcKey: activePc?.key || null,
@@ -965,53 +897,43 @@ function startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw }) {
         }
       }
 
-      lastTurnStats = {
+      job.lastTurnStats = {
         turn: nextTurn,
-        model: cachedSession.selectedModel || null,
-        executionMode: cachedSession.executionMode,
+        model: model || null,
+        executionMode: mode,
         usage,
         elapsedMs,
         stateApplied,
         quotaHint: "",
       };
 
-      if (camp) {
-        const campDir = getCampaignDir(camp.id);
-        await snapshotLiveCampaignToDir(ROOT_DIR, campDir);
-        await createTurnCheckpoint(ROOT_DIR, campDir, nextTurn);
-      }
+      await serialize(async () => {
+        await publishStory(stage, ROOT_DIR, campDir, getActiveCampaign()?.id === camp.id, nextTurn);
+        if (!useTavern) camp.conversationId = conversation;
+        camp.updatedAt = Date.now();
+        await saveCampaignsMeta();
+        job.done = true;
+      });
       // Never hold the turn lock or delay a checkpoint for quota telemetry.
-      const stats = lastTurnStats;
-      if (agyCaps.available) {
+      const stats = job.lastTurnStats;
+      if (engine.available) {
         setImmediate(async () => {
-          const result = await probes.usage(agyCaps.bin);
-          if (lastTurnStats !== stats || result.usageStatus !== "ok") return;
-          const family = /^(gemini|claude)/i.exec(stats.model || "")?.[1]?.toLowerCase();
-          const matches = family ? result.rows.filter(r => r.pool.toLowerCase().includes(family)) : [];
-          if (matches.length === 1 && matches[0].remaining) {
-            stats.quotaHint = matches[0].pool + " 剩余 " + matches[0].remaining;
+          try {
+            const hint = await engine.quotaHint(stats.model);
+            if (job.lastTurnStats === stats && hint) stats.quotaHint = hint;
+          } catch {
+            // Optional telemetry must never fail a completed turn.
           }
         });
       }
     } catch (err) {
-      lastError = err.message;
-      lastFailedJob = {
-        purpose: "rp",
-        channelId: camp?.id || "rp:default",
-        icText,
-        oocText,
-        error: err.message,
-      };
+      job.lastError = err.message;
+      job.lastFailedJob = { id: jobId, purpose: "rp", channelId: camp.id, icText, oocText, error: err.message };
     } finally {
-      turnLock = false;
-      turnStartedAt = null;
-      turnPurpose = null;
-      pendingText = "";
-      liveStreamText = "";
-      activeJobId = null;
+      Object.assign(job, { activeJobId: null, turnStartedAt: null, turnPurpose: null, pendingText: "", liveStreamText: "" });
+      await stage.clean().catch(() => console.warn("临时回合清理失败"));
     }
   })();
-
   return jobId;
 }
 
@@ -1033,14 +955,17 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   if (req.method === "GET" && pathname === "/api/ready") {
     if (!isLoopbackRequest(req)) return sendJson(res, 403, { ok: false, error: "仅电脑本机可检查服务就绪状态" });
     res.setHeader("X-Gravity-Tavern", "ready");
+    res.setHeader("X-Gravity-Tavern-Engine", engine.id);
     return sendJson(res, 200, { ok: true });
   }
 
   if (req.method === "GET" && pathname === "/api/state") {
-    if (isLoopbackRequest(req)) checkNewInstallation();
+    if (isLoopbackRequest(req)) engine.checkInstallation();
+    const receipt = urlObj.searchParams.get("receipt");
+    const accepted = !!receipt && processedClientIds.has(receipt);
     const clientSig = urlObj?.searchParams?.get("sig") || "";
     const state = await collectWorkspaceState(req);
-    if (clientSig && clientSig === state.server.stateTag) {
+    if (!accepted && clientSig && clientSig === state.server.stateTag) {
       sendJson(res, 200, {
         ok: true,
         unchanged: true,
@@ -1054,17 +979,16 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       });
       return;
     }
-    sendJson(res, 200, { ok: true, ...state });
+    sendJson(res, 200, { ok: true, accepted, ...state });
     return;
   }
 
   if (req.method === "GET" && pathname === "/api/usage") {
-    if (!(await ensureAgyReady())) {
-      sendJson(res, 503, { ok: false, error: "agy 未就绪" });
+    if (!(await engine.ready())) {
+      sendJson(res, 503, { ok: false, error: "生成引擎未就绪" });
       return;
     }
-    const usage = await probes.usage(agyCaps.bin);
-    if (usage.authStatus !== "unknown") loginRequired = usage.authStatus === "required";
+    const usage = await engine.usage();
     if (usage.source === "fallback") {
       const timeout = usage.usageStatus === "timeout";
       sendJson(res, timeout ? 504 : 503, { ok: false, usageStatus: usage.usageStatus,
@@ -1125,7 +1049,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/trpg/rest") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前有推演正在进行，请稍后休整。" });
       return;
     }
@@ -1154,7 +1078,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/trpg/adjust") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前有推演正在进行，请稍后调整数值。" });
       return;
     }
@@ -1238,8 +1162,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 403, { ok: false, error: "仅电脑本机可查看环境自检" });
       return;
     }
-    const report = await runDoctorChecks({ port: PORT, skipPortCheck: true });
-    if (report.authStatus !== "unknown") loginRequired = report.authStatus === "required";
+    const report = await engine.diagnose({ port: PORT, skipPortCheck: true });
     sendJson(res, 200, { ok: true, report });
     return;
   }
@@ -1250,10 +1173,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       return;
     }
     // Legacy clients get guidance without launching a shell or installer.
-    const installed = Boolean(resolveAgyBinary());
-    sendJson(res, 200, { ok: true, installed, message: installed
-      ? "已找到 CLI。请重新检测，仅在明确需要登录时在电脑终端运行 agy login。"
-      : "未找到 agy。请检查 PATH 或 AGY_BIN，未安装请访问 https://antigravity.google/docs/getting-started/?tab=cli ，然后重新检测。" });
+    sendJson(res, 200, { ok: true, ...engine.setup() });
     return;
   }
 
@@ -1275,7 +1195,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 403, { ok: false, error: "仅电脑本机管理员可执行应用更新" });
       return;
     }
-    if (turnLock) {
+    if (turnLock || anyBusy()) {
       sendJson(res, 409, { ok: false, error: "当前有推演任务进行中，请等待完成后再更新。" });
       return;
     }
@@ -1301,13 +1221,38 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     return;
   }
 
+  if (pathname === "/api/desktop" && (req.method === "POST" || req.method === "GET")) {
+    if (!isLoopbackRequest(req)) return sendJson(res, 403, { ok: false });
+    if (req.method === "POST") {
+      const { action, hours } = await readJsonBody(req, 512);
+      const cmd = action === "hide" ? "hide" :
+        action === "wake" && [0, 1, 2, 4].includes(hours) ? "wake " + hours : null;
+      if (!cmd) return sendJson(res, 400, { ok: false });
+      if (!desktop || !await desktop.request(cmd)) return sendJson(res, 503, { ok: false });
+    }
+    return sendJson(res, 200, { ok: true, desktop: desktop?.state() || null });
+  }
+
+  if (req.method === "GET" && pathname === "/api/devices/events") {
+    if (!isLoopbackRequest(req)) return sendJson(res, 403, { ok: false });
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+    deviceListeners.add(res);
+    const timer = setInterval(() => {
+      if (!res.writableNeedDrain) res.write(": keep-alive\n\n");
+    }, 25000);
+    res.once("close", () => { clearInterval(timer); deviceListeners.delete(res); });
+    res.write("data: " + JSON.stringify(deviceManager.getSnapshot()) + "\n\n");
+    return;
+  }
+
   if (req.method === "GET" && pathname === "/api/qr") {
     if (!isLoopbackRequest(req)) {
       sendJson(res, 403, { ok: false, error: "仅电脑本机可获取连接二维码" });
       return;
     }
     const urls = getNetworkUrls(PORT);
-    const preferred = pickAddress(urls);
+    const choice = urlObj.searchParams.get("address");
+    const preferred = choice ? urls.find(u => u.url === choice) : pickAddress(urls);
     if (!preferred) return sendJson(res, 503, { ok: false, error: "请连接热点或局域网后重试" });
     const svg = renderQrSvg(preferred.url);
     sendJson(res, 200, { ok: true, primaryUrl: preferred.url, urls, svg });
@@ -1346,6 +1291,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 404, { ok: false, error: "未找到待审批设备请求" });
       return;
     }
+    publishDevices();
     const state = await collectWorkspaceState(req);
     sendJson(res, 200, {
       ok: true,
@@ -1363,6 +1309,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     }
     const body = await readJsonBody(req);
     deviceManager.denyPending(body.id);
+    publishDevices();
     const state = await collectWorkspaceState(req);
     sendJson(res, 200, { ok: true, message: "已拒绝该设备请求", ...state });
     return;
@@ -1395,7 +1342,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/import") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前有推演正在进行，请稍后导入。" });
       return;
     }
@@ -1443,7 +1390,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/greeting") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前任务进行中，请稍后切换。" });
       return;
     }
@@ -1461,21 +1408,20 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/turn/rollback") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前推演正在进行中，无法回退。" });
       return;
     }
     const body = await readJsonBody(req);
     const camp = (body.campaignId && cachedCampaigns.find((c) => c.id === body.campaignId)) || getActiveCampaign();
     if (!camp) return sendJson(res, 404, { ok: false, error: "未找到跑团存档" });
-    if (camp.id !== getActiveCampaign()?.id) {
-      await switchActiveRpCampaign(camp.id);
-    }
+    if (camp.id !== getActiveCampaign()?.id) return sendJson(res, 409, { ok: false, error: "请先切换到目标故事。" });
     const targetTurn = Number(body.targetTurn);
     if (!Number.isFinite(targetTurn) || targetTurn < 0) {
       return sendJson(res, 400, { ok: false, error: "无效的回退轮次" });
     }
     await rollbackToCheckpoint(ROOT_DIR, getCampaignDir(camp.id), targetTurn);
+    stories.delete(camp.id);
     camp.conversationId = null;
     await saveCampaignsMeta();
     const state = await collectWorkspaceState(req);
@@ -1484,19 +1430,17 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/turn/rewrite") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "DM 正在推演中，请稍等片刻。" });
       return;
     }
-    if (!(await ensureAgyReady())) {
-      return sendJson(res, 503, { ok: false, error: "agy 未就绪，请确认登录。" });
+    if (!(await engine.ready())) {
+      return sendJson(res, 503, { ok: false, error: "生成引擎未就绪，请确认登录。" });
     }
     const body = await readJsonBody(req);
     const camp = (body.campaignId && cachedCampaigns.find((c) => c.id === body.campaignId)) || getActiveCampaign();
     if (!camp) return sendJson(res, 404, { ok: false, error: "未找到存档" });
-    if (camp.id !== getActiveCampaign()?.id) {
-      await switchActiveRpCampaign(camp.id);
-    }
+    if (camp.id !== getActiveCampaign()?.id) return sendJson(res, 409, { ok: false, error: "请先切换到目标故事。" });
     const dmTurn = Number(parseMarkdownWithFrontmatter(await safeReadFile(PATHS.dmOutput, "")).frontmatter.turn || 0);
     if (dmTurn < 1) {
       return sendJson(res, 400, { ok: false, error: "当前在第 0 轮，可使用上方箭头切换开场白。" });
@@ -1506,14 +1450,13 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     const icText = typeof body.icText === "string" ? body.icText.trim() : prevSections.ic;
     const oocText = typeof body.oocText === "string" ? body.oocText.trim() : prevSections.ooc;
 
-    turnLock = true;
     try {
       await rollbackToCheckpoint(ROOT_DIR, getCampaignDir(camp.id), dmTurn - 1);
       camp.conversationId = null;
       await saveCampaignsMeta();
       const prevDmRaw = await safeReadFile(PATHS.dmOutput, "");
       await writeAtomicFile(PATHS.playerInput, buildPlayerInputMarkdown(dmTurn, icText, oocText, oocText && !icText ? "ooc" : "ic"));
-      const jobId = startRpBackgroundJob({ camp, nextTurn: dmTurn, icText, oocText, prevDmRaw });
+      const jobId = await startRpBackgroundJob({ camp, nextTurn: dmTurn, icText, oocText, prevDmRaw });
       const state = await collectWorkspaceState(req);
       sendJson(res, 200, { ok: true, accepted: true, jobId, message: `正在重写第 ${dmTurn} 轮…`, ...state });
     } catch (err) {
@@ -1687,6 +1630,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   if (req.method === "POST" && pathname === "/api/model") {
     const body = await readJsonBody(req);
     const model = typeof body.model === "string" && body.model.trim() ? body.model.trim() : null;
+    if (engine.fixedModel) return sendJson(res, 409, { ok: false, error: "Model configured on host" });
     await saveSessionMeta({ selectedModel: model });
     const state = await collectWorkspaceState(req);
     sendJson(res, 200, { ok: true, message: model ? `已切换模型：${model}` : "已切回默认模型", ...state });
@@ -1695,11 +1639,12 @@ async function handleApiRequest(req, res, pathname, urlObj) {
 
   if (req.method === "POST" && pathname === "/api/mode") {
     const body = await readJsonBody(req);
-    if (body.executionMode === "agent" && cachedSession.executionMode !== "agent" && !isLoopbackRequest(req)) {
+    if (!engine.supportsAgent && body.executionMode === "agent") return sendJson(res, 403, { ok: false, error: "Agent mode unavailable" });
+    if (body.executionMode === "agent" && currentMode() !== "agent" && !isLoopbackRequest(req)) {
       return sendJson(res, 403, { ok: false, error: "请在电脑端启用 Agent 工具模式" });
     }
     const patch = {};
-    if (body.executionMode === "tavern" || body.executionMode === "agent") {
+    if (engine.supportsAgent && (body.executionMode === "tavern" || body.executionMode === "agent")) {
       patch.executionMode = body.executionMode;
     }
     if (["standard", "rich", "epic"].includes(body.lengthMode)) {
@@ -1712,15 +1657,10 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/models/refresh") {
-    const bin = resolveAgyBinary();
-    await scanCli(bin, true);
-    if (loginRequired && agyCaps.available && !agyCaps.probeError) {
-      const usage = await probes.usage(agyCaps.bin, true);
-      if (usage.authStatus !== "unknown") loginRequired = usage.authStatus === "required";
-    }
+    await engine.refresh();
     const state = await collectWorkspaceState(req);
-    const message = cliIssue() ? "请查看 CLI 排查提示 · " + cliIssue() : modelSource === "live" ? "已刷新 " + availableModels.length + " 个模型" :
-      modelSource === "cache" ? "暂用上次模型列表" : "暂用内置列表，模型可用性待确认";
+    const message = engine.fixedModel || (engine.issue() ? "请查看 CLI 排查提示 · " + engine.issue() : engine.modelSource === "live" ? "已刷新 " + engine.models.length + " 个模型" :
+      engine.modelSource === "cache" ? "暂用上次模型列表" : "暂用内置列表，模型可用性待确认");
     sendJson(res, 200, { ok: true, message, ...state });
     return;
   }
@@ -1781,7 +1721,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
 
     let selectedCharacters = Array.isArray(body.selectedCharacters) ? [...body.selectedCharacters] : [];
     const selectedWorldbooks = Array.isArray(body.selectedWorldbooks) ? body.selectedWorldbooks : [];
-    const openingPrompt = String(body.openingPrompt || "").trim() || activeModule?.openingPrompt || "";
+    let openingPrompt = String(body.openingPrompt || "").trim() || activeModule?.openingPrompt || "";
     const autoGenerateOpening = Boolean(body.autoGenerateOpening);
     const autoCreatePc = Boolean(body.autoCreatePc);
 
@@ -1849,6 +1789,12 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       activePcKey = firstPc?.key || null;
     }
 
+    if (!openingPrompt && !activeModule && selectedCharacters.length) {
+      const guests = pickedChars.filter(c => c.roleType === "npc");
+      const greetings = guests.length === 1 && guests[0].frontmatter?.greetings;
+      if (Array.isArray(greetings)) openingPrompt = String(greetings[0] || "").trim();
+    }
+
     await initNewCampaignFiles(ROOT_DIR, {
       title,
       characters: pickedChars,
@@ -1877,13 +1823,14 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     await saveCampaignsMeta();
     await saveSessionMeta({ activeCampaignId: newCamp.id, activeChannel: newCamp.id });
 
-    if (autoGenerateOpening && (await ensureAgyReady())) {
+    const canOpen = autoGenerateOpening && await Promise.resolve().then(() => engine.ready()).catch(() => false);
+    if (canOpen) {
       const prevDmRaw = await safeReadFile(PATHS.dmOutput, "");
       const icOpening = activeModule
         ? `我已准备好开始模组「${activeModule.title}」。请作为本局主持人（${rulesystem === "coc7" ? "Keeper" : "DM"}），承接序幕场景展开更具画面感的开场导入，描述周围细节与在场线索，并等待我的调查与行动。`
         : (openingPrompt || `请根据已挂载的角色卡与世界书，为「${title}」写出充满沉浸感的第 1 幕正式开场剧情，介绍当前环境与出场人物，并把选择权交给我。`);
       await fsp.writeFile(PATHS.playerInput, buildPlayerInputMarkdown(1, icOpening, "", "ic"), "utf8");
-      startRpBackgroundJob({
+      await startRpBackgroundJob({
         camp: newCamp,
         nextTurn: 1,
         icText: icOpening,
@@ -1893,12 +1840,12 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     }
 
     const state = await collectWorkspaceState(req);
-    sendJson(res, 200, { ok: true, session: newCamp, message: `已创建新档「${title}」`, ...state });
+    sendJson(res, 200, { ok: true, session: newCamp, openingSkipped: autoGenerateOpening && !canOpen, message: `已创建新档「${title}」`, ...state });
     return;
   }
 
   if (req.method === "POST" && pathname === "/api/sessions/fork") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前推演进行中，请稍后再创建分叉存档。" });
       return;
     }
@@ -1908,6 +1855,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     if (body.targetTurn !== undefined && (!Number.isSafeInteger(body.targetTurn) || body.targetTurn < 0)) {
       return sendJson(res, 400, { ok: false, error: "请选择非负整数回合" });
     }
+    if (busy(sourceCamp?.id)) return sendJson(res, 409, { ok: false, error: "该故事正在生成。" });
     if (!sourceCamp) {
       sendJson(res, 404, { ok: false, error: "未找到要分叉的原存档" });
       return;
@@ -2029,11 +1977,13 @@ async function handleApiRequest(req, res, pathname, urlObj) {
     }
     const body = await readJsonBody(req);
     const id = String(body.id || body.threadId || "");
+    if (busy(id)) return sendJson(res, 409, { ok: false, error: "请等该故事生成结束再删除。" });
     if (id.startsWith("rp:")) {
       if (cachedCampaigns.length <= 1) {
         sendJson(res, 400, { ok: false, error: "至少需要保留一个跑团会话" });
         return;
       }
+      stories.delete(id);
       const wasActive = cachedSession.activeCampaignId === id;
       cachedCampaigns = cachedCampaigns.filter((c) => c.id !== id);
       await saveCampaignsMeta();
@@ -2195,7 +2145,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/archive") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前有任务正在执行中，请稍后再归档。" });
       return;
     }
@@ -2208,8 +2158,8 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       });
       return;
     }
-    if (!(await ensureAgyReady())) {
-      sendJson(res, 503, { ok: false, error: "agy 未就绪，请确认已登录。" });
+    if (!(await engine.ready())) {
+      sendJson(res, 503, { ok: false, error: "生成引擎未就绪，请确认已登录。" });
       return;
     }
 
@@ -2244,13 +2194,12 @@ async function handleApiRequest(req, res, pathname, urlObj) {
           archivedText: split.archivedText,
           currentState,
         });
-        const resAgy = await executeAgyWithRetry({
-          agyCaps,
+        const generation = await engine.generate({
           cwd: ROOT_DIR,
           prompt,
           conversationId: null,
-          modelId: cachedSession.selectedModel,
-          disableSlashCommands: true,
+          modelId: currentModel(),
+          plainText: true,
           timeoutMs: TURN_TIMEOUT_MS,
           onClearConv: async () => {},
           onDelta: (txt) => {
@@ -2263,7 +2212,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
           header: split.header,
           archivedText: split.archivedText,
           keptText: split.keptText,
-          newSummaryBody: resAgy.responseText,
+          newSummaryBody: generation.responseText,
         });
 
         if (camp) {
@@ -2301,7 +2250,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/reset-chat") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前任务正在进行中，请稍后再重置。" });
       return;
     }
@@ -2320,18 +2269,21 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       return;
     }
     const camp = cachedCampaigns.find((c) => c.id === target) || getActiveCampaign();
+    if (camp && busy(camp.id)) return sendJson(res, 409, { ok: false, error: "该故事正在生成。" });
     if (camp) {
       camp.conversationId = null;
       await saveCampaignsMeta();
     }
     await saveSessionMeta({ conversationId: null });
     const state = await collectWorkspaceState(req);
-    sendJson(res, 200, { ok: true, message: "已重置跑团 agy 上下文，下一轮将从档案无缝续接。", ...state });
+    sendJson(res, 200, { ok: true, message: "已重置跑团上下文，下一轮将从档案无缝续接。", ...state });
     return;
   }
 
   if (req.method === "POST" && pathname === "/api/error/clear") {
     const body = await readJsonBody(req);
+    const story = stories.get(cachedSession.activeChannel);
+    if (story && !story.activeJobId) { story.lastFailedJob = null; story.lastError = null; }
     if (body.popUserMsg && lastFailedJob?.purpose === "chat") {
       const thread = cachedChats.find((c) => c.id === lastFailedJob.channelId);
       if (thread && thread.messages.length > 0) {
@@ -2350,20 +2302,26 @@ async function handleApiRequest(req, res, pathname, urlObj) {
   }
 
   if (req.method === "POST" && pathname === "/api/retry") {
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前有任务正在执行中。" });
       return;
     }
-    if (!lastFailedJob) {
+    const retryBody = await readJsonBody(req);
+    const retryChannel = cachedSession.activeChannel;
+    const failed = stories.get(retryChannel)?.lastFailedJob || lastFailedJob;
+    if (failed && (failed.channelId !== retryChannel || (failed.id && failed.id !== retryBody.jobId))) {
+      return sendJson(res, 409, { ok: false, error: "故事或任务已变化，请刷新。" });
+    }
+    if (!failed) {
       sendJson(res, 400, { ok: false, error: "当前没有需要重发的失败消息。" });
       return;
     }
-    if (!(await ensureAgyReady())) {
-      sendJson(res, 503, { ok: false, error: "agy 未就绪，请先确认登录。" });
+    if (!(await engine.ready())) {
+      sendJson(res, 503, { ok: false, error: "生成引擎未就绪，请先确认登录。" });
       return;
     }
 
-    const failed = lastFailedJob;
+
     if (failed.purpose === "chat") {
       const thread = cachedChats.find((c) => c.id === failed.channelId) || cachedChats[0];
       const [pcs, npcs, world] = await Promise.all([
@@ -2383,7 +2341,6 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       return;
     }
 
-    turnLock = true;
     try {
       const targetCamp = cachedCampaigns.find((c) => c.id === failed.channelId) || getActiveCampaign();
       if (targetCamp && targetCamp.id !== getActiveCampaign()?.id) {
@@ -2396,7 +2353,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
         Number(parseMarkdownWithFrontmatter(prevStateRaw).frontmatter.turn || 0),
         0
       ) + 1;
-      const jobId = startRpBackgroundJob({
+      const jobId = await startRpBackgroundJob({
         camp: targetCamp,
         nextTurn,
         icText: failed.icText,
@@ -2423,7 +2380,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 200, { ok: true, accepted: true, duplicate: true, ...state });
       return;
     }
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "当前有回复正在生成中，请稍等片刻。" });
       return;
     }
@@ -2431,10 +2388,10 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 400, { ok: false, error: "请输入你想说的内容。" });
       return;
     }
-    if (!(await ensureAgyReady())) {
+    if (!(await engine.ready())) {
       sendJson(res, 503, {
         ok: false,
-        error: `未检测到可用的 agy CLI（${agyCaps.probeError || "请确认已安装并在普通终端完成 agy 登录"}）。`,
+        error: `未检测到可用的 ${engine.label}（${engine.status(isLoopbackRequest(req)).probeError || "请在电脑端确认安装和登录状态"}）。`,
       });
       return;
     }
@@ -2480,7 +2437,7 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 200, { ok: true, accepted: true, duplicate: true, ...state });
       return;
     }
-    if (turnLock) {
+    if (turnLock || activeBusy()) {
       sendJson(res, 409, { ok: false, error: "DM 正在推演上一轮剧情，请稍等片刻。" });
       return;
     }
@@ -2488,20 +2445,19 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       sendJson(res, 400, { ok: false, error: "请输入你的行动台词或 OOC 指令。" });
       return;
     }
-    if (!(await ensureAgyReady())) {
+    if (!(await engine.ready())) {
       sendJson(res, 503, {
         ok: false,
-        error: `未检测到可用的 agy CLI（${agyCaps.probeError || "请确认已安装并在普通终端完成 agy 登录"}）。`,
+        error: `未检测到可用的 ${engine.label}（${engine.status(isLoopbackRequest(req)).probeError || "请在电脑端确认安装和登录状态"}）。`,
       });
       return;
     }
 
-    turnLock = true;
+    const camp = getActiveCampaign();
+    if (body.campaignId && body.campaignId !== camp?.id) {
+      return sendJson(res, 409, { ok: false, error: "其他设备已切换故事。请确认当前故事后再发送。" });
+    }
     try {
-      let camp = (body.campaignId && cachedCampaigns.find((c) => c.id === body.campaignId)) || getActiveCampaign();
-      if (camp && camp.id !== getActiveCampaign()?.id) {
-        await switchActiveRpCampaign(camp.id);
-      }
 
       const prevDmRaw = await safeReadFile(PATHS.dmOutput, "");
       const prevStateRaw = await safeReadFile(PATHS.currentState, "");
@@ -2517,7 +2473,8 @@ async function handleApiRequest(req, res, pathname, urlObj) {
       const inputMd = buildPlayerInputMarkdown(nextTurn, icText, oocText, mode);
       await writeAtomicFile(PATHS.playerInput, inputMd);
 
-      const jobId = startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw });
+      if (cachedSession.activeChannel !== camp.id) await saveSessionMeta({ activeChannel: camp.id });
+      const jobId = await startRpBackgroundJob({ camp, nextTurn, icText, oocText, prevDmRaw });
       rememberClientMsgId(clientMsgId);
       const initialState = await collectWorkspaceState(req);
       sendJson(res, 200, { ok: true, accepted: true, jobId, turn: nextTurn, ...initialState });
@@ -2586,9 +2543,22 @@ function recordLanRequest(req, pathname, status, ms) {
   if (recentLanLogs.length > 40) recentLanLogs.length = 40;
 }
 
+// Only loopback clients subscribe. The stream carries no auth secrets.
+const deviceListeners = new Set();
+function publishDevices() {
+  if (!deviceListeners.size) return;
+  const event = "data: " + JSON.stringify(deviceManager.getSnapshot()) + "\n\n";
+  for (const client of deviceListeners) {
+    if (!client.destroyed && !client.writableNeedDrain) client.write(event);
+  }
+}
+
 function notifyTerminalPending(pending) {
   if (!pending || pending.notified) return;
   pending.notified = true;
+  desktop?.send("pair");
+  publishDevices();
+  if (process.stdout.isTTY) process.stdout.write("\x07");
   const n = pending.number;
   console.log("\n🔐 申请 #" + n + " · " + pending.name + " (" + pending.ip + ") · 配对码 " + pending.pairCode);
   console.log("核对手机配对码后按回车确认：o " + n + " 仅本次 | y " + n + " 记住浏览器 | n " + n + " 拒绝");
@@ -2597,7 +2567,7 @@ function notifyTerminalPending(pending) {
 // Serialize only admission, never the background generation or status polling.
 // These routes share the live Markdown workspace and campaign metadata.
 const campaignWrites = new Set([
-  "/api/chat", "/api/turn", "/api/turn/rollback", "/api/turn/rewrite", "/api/channel",
+  "/api/error/clear", "/api/chat", "/api/turn", "/api/turn/rollback", "/api/turn/rewrite", "/api/channel",
   "/api/sessions/create", "/api/sessions/fork", "/api/sessions/delete", "/api/chats/delete",
   "/api/sessions/rename", "/api/sessions/bindings", "/api/greeting", "/api/archive", "/api/retry",
   "/api/model", "/api/mode", "/api/reset-chat", "/api/trpg/rest", "/api/trpg/adjust",
@@ -2605,8 +2575,8 @@ const campaignWrites = new Set([
   "/api/characters/save", "/api/characters/delete",
 ]);
 let admission = Promise.resolve();
-function admit(req, res, pathname, url) {
-  const next = admission.then(() => handleApiRequest(req, res, pathname, url));
+function serialize(action) {
+  const next = admission.then(action);
   admission = next.catch(() => {});
   return next;
 }
@@ -2676,8 +2646,8 @@ function createAppServer() {
       }
 
       if (pathname.startsWith("/api/")) {
-        if (req.method === "POST" && campaignWrites.has(pathname)) {
-          await admit(req, res, pathname, url);
+        if ((req.method === "POST" && campaignWrites.has(pathname)) || pathname === "/api/state") {
+          await serialize(() => handleApiRequest(req, res, pathname, url));
         } else {
           await handleApiRequest(req, res, pathname, url);
         }
@@ -2728,10 +2698,10 @@ function printStartupBanner(selectedIndex = 0) {
     console.log("  本机可直接使用。手机接入可连接同一局域网或电脑热点，输入 qr 回车刷新。");
   }
   console.log("------------------------------------------------------");
-  if (agyCaps.available) {
-    console.log("  agy CLI  : 已检测到 · 模型来源 " + modelSource);
+  if (engine.available) {
+    console.log(`  ${engine.label}  : 已检测到 · 模型来源 ` + engine.modelSource);
   } else {
-    console.log(`  agy CLI  : ⚠️ 未就绪 (${agyCaps.probeError || "未找到"})`);
+    console.log(`  ${engine.label}  : ⚠️ 未就绪 (${engine.status(true).probeError || "未找到"})`);
   }
   console.log("======================================================");
   console.log("  数字切换地址 | qr 刷新 | y 记住浏览器 | o 仅本次 | n 拒绝 | Ctrl+C 退出");
@@ -2749,7 +2719,7 @@ function attachTerminalCommandLoop(server) {
       return;
     }
     if (cmd === "qr") return printStartupBanner();
-    try { console.log(await decideRequest(deviceManager, cmd)); }
+    try { console.log(await decideRequest(deviceManager, cmd)); publishDevices(); }
     catch (_err) { console.log("授权保存失败，请检查本机写入权限后重试。"); }
   });
   server.on("close", () => rl.close());
@@ -2769,5 +2739,21 @@ if (isMain) {
   server.listen(PORT, HOST, () => {
     printStartupBanner();
     attachTerminalCommandLoop(server);
+    if (process.platform === "win32" && process.argv.includes("--desktop")) {
+      Promise.all([import("./desktop.mjs"), import("../scripts/browser.mjs")]).then(([tray, browser]) => {
+        desktop = tray.startDesktop({
+          root: ROOT_DIR, language: manifest.defaultLanguage,
+          ownConsole: process.env.GT_CONSOLE_LAUNCH === "1",
+          open: () => browser.openTavernWindow("http://127.0.0.1:" + PORT),
+          busy: () => turnLock || anyBusy(),
+          quit: () => {
+            desktop.stop();
+            server.close();
+            server.closeAllConnections();
+            process.stdin.pause();
+          }
+        });
+      }).catch(() => console.warn("GravityTavern tray unavailable"));
+    }
   });
 }

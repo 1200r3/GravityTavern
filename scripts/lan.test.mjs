@@ -7,6 +7,10 @@ import { tmpdir } from "node:os";
 import { cp, mkdir, mkdtemp, rm, readdir, writeFile, readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+// Never let a caller’s configured API receive test prompts.
+delete process.env.GT_ENGINE;
+delete process.env.GT_API_KEY;
+
 async function scratch(t) {
   // Server bootstrap writes to the workspace. Only ever import a clean throwaway copy.
   const dir = await mkdtemp(join(tmpdir(), "gt-http-"));
@@ -132,6 +136,7 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
   }
   const ready = await send("/api/ready");
   assert.equal(ready.code, 200);
+  assert.equal(ready.headers["x-gravity-tavern-engine"], "antigravity");
   assert.equal(ready.headers["x-gravity-tavern"], "ready");
   assert.equal((await send("/api/qr")).code, 503);
   assert.equal((await send("/api/state", { phone: true })).code, 401);
@@ -176,8 +181,18 @@ test("HTTP pairing, browser isolation, permissions and revocation", async t => {
   assert.equal((await send("/api/doctor", mobile)).code, 403);
   assert.equal((await send("/api/setup/agy-login", { ...mobile, body: {} })).code, 403);
   assert.equal((await send("/api/ready", mobile)).code, 403);
+  assert.equal((await send("/api/desktop", mobile)).code, 403);
+  assert.equal((await send("/api/desktop", { ...mobile, body: {action:"wake", hours:1} })).code, 403);
+  assert.equal((await send("/api/desktop", { ...mobile, body: {action:"hide"} })).code, 403);
+  assert.equal((await send("/api/desktop", { body: {action:"wake", hours:99} })).code, 400);
+  assert.equal((await send("/api/desktop", { body: {action:"exit"} })).code, 400);
+  assert.equal((await send("/api/desktop", { body: {action:"wake", hours:1} })).code, 503);
   assert.equal((await send("/api/mode", { ...mobile, body: { executionMode: "agent" } })).code, 403);
   assert.equal((await send("/api/sessions/fork", { ...mobile, body: { sourceCampaignId: "missing" } })).code, 404);
+  const stale = await send("/api/turn", { ...mobile, body: { campaignId: "rp:missing", icText: "wrong story" } });
+  assert.equal(stale.code, 409);
+  assert.equal(cli.calls, 0);
+  assert.equal((await send("/api/state", mobile)).json.server.isRunning, false);
   const turn = { ...mobile, body: { clientMsgId: "demo", icText: "hello" } };
   const pair = await Promise.all([send("/api/turn", turn), send("/api/turn", turn)]);
   assert(pair.every(response => response.json.accepted), JSON.stringify(pair.map(r => r.json.error)));
@@ -305,4 +320,145 @@ test("overlapping forks preserve both original sources and their active channel"
   const final = (await api("state")).data;
   assert.equal(new Set(final.campaigns.map(c => c.id)).size, 3);
   assert.equal(final.dmOutput.body, results.find(r => r.data.session.id === final.server.activeChannel).data.dmOutput.body);
+});
+
+test("API-only server plays a turn with no CLI and preserves CLI preferences", async t => {
+  const dir = await scratch(t);
+  const { createServer } = await import("node:http");
+  const requests = [];
+  const mock = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push({ auth: req.headers.authorization, data: JSON.parse(body) });
+    res.end(JSON.stringify({ choices: [{ message: { content: "A quiet morning." }, finish_reason: "stop" }], usage: { total_tokens: 17 } }));
+  }).listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  t.after(() => { mock.close(); mock.closeAllConnections(); });
+  const env = { GT_ENGINE: "api", GT_API_MODEL: "demo", GT_API_KEY: "local-demo-only",
+    GT_API_URL: "http://127.0.0.1:" + mock.address().port + "/v1/chat/completions" };
+  const old = { ...process.env };
+  Object.assign(process.env, env);
+  t.after(() => { for (const k of Object.keys(env)) {
+    if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k];
+  } });
+  const session = join(dir, "web/.web_session.json");
+  await writeFile(session, JSON.stringify({ executionMode: "agent", selectedModel: "old-model" }));
+  await writeFile(join(dir, "web/agy.mjs"), [
+    "export const FALLBACK_MODELS = [];",
+    "export function resolveAgyBinary() { throw Error('Unexpected CLI'); }",
+    "export { resolveAgyBinary as buildFallbackCapabilities, resolveAgyBinary as executeAgyWithRetry, resolveAgyBinary as detectAgyCapabilitiesAsync, resolveAgyBinary as fetchAvailableModelsAsync, resolveAgyBinary as fetchUsageAsync };"
+  ].join("\n"));
+  const { createAppServer } = await import(pathToFileURL(join(dir, "web/server.mjs")));
+  const server = createAppServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const api = async (path, data) => {
+    const res = await fetch("http://127.0.0.1:" + server.address().port + "/api/" + path,
+      data ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) } : {});
+    const text = await res.text();
+    assert(!text.includes(env.GT_API_KEY) && !text.includes(env.GT_API_URL));
+    return JSON.parse(text);
+  };
+  assert.equal((await api("doctor")).report.engine, "api");
+  assert.equal((await api("mode", { executionMode: "agent" })).ok, false);
+  assert.equal((await api("model", { model: "other" })).ok, false);
+  assert.equal((await api("mode", { lengthMode: "standard" })).ok, true);
+  assert.equal((await api("turn", { clientMsgId: "sample", icText: "Open the window" })).accepted, true);
+  let state;
+  for (let i = 0; i < 100; i++) {
+    state = (await api("state")).server;
+    if (!state.isRunning) break;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  assert.equal(state.lastError, null);
+  assert.equal(state.selectedModel, "demo");
+  assert.equal(state.executionMode, "tavern");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].auth, "Bearer " + env.GT_API_KEY);
+  assert.match(requests[0].data.messages[0].content, /Open the window/);
+  assert.equal(requests[0].data.model, "demo");
+  assert.match(await readFile(join(dir, "turns/dm_output.md"), "utf8"), /A quiet morning/);
+  const saved = JSON.parse(await readFile(session, "utf8"));
+  assert.equal(saved.executionMode, "agent");
+  assert.equal(saved.selectedModel, "old-model");
+});
+
+test("stories overlap, finish out of order and isolate streams, retries and checkpoints", async t => {
+  const dir = await scratch(t);
+  await writeFile(join(dir, "web/agy.mjs"), `
+    export const FALLBACK_MODELS = [];
+    export const resolveAgyBinary = () => "demo";
+    export const buildFallbackCapabilities = () => ({ available: true, bin: "demo" });
+    export const detectAgyCapabilitiesAsync = buildFallbackCapabilities;
+    export const fetchAvailableModelsAsync = async () => [{ id: "demo" }];
+    export const fetchUsageAsync = async () => [];
+    export const calls = [];
+    export function executeAgyWithRetry(opts) {
+      return new Promise((resolve, reject) => {
+        calls.push({ ...opts, finish: text => resolve({ responseText:text, elapsedMs:12 }), reject });
+        opts.onDelta("partial-" + calls.length);
+      });
+    }
+  `);
+  const load = name => import(pathToFileURL(join(dir, "web", name)));
+  const { calls } = await load("agy.mjs");
+  const server = (await load("server.mjs")).createAppServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const api = async (route, body, expected = 200) => {
+    const res = await fetch("http://127.0.0.1:" + server.address().port + "/api/" + route,
+      body ? { method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body) } : {});
+    const result = await res.json();
+    assert.equal(res.status, expected, JSON.stringify(result.error));
+    return result;
+  };
+  async function until(check) {
+    for (let i=0;i<200;i++) {
+      const data = await api("state");
+      if (check(data)) return data;
+      await new Promise(r=>setTimeout(r,20));
+    }
+    assert.fail("Timed out waiting for story state");
+  }
+  const a = (await api("state")).server.activeCampaignId;
+  await api("turn",{campaignId:a,icText:"alpha-input"});
+  await until(() => calls.length === 1);
+  await api("turn",{campaignId:a,icText:"duplicate"},409);
+  const b = (await api("sessions/create",{type:"rp",title:"Beta"})).session.id;
+  await api("turn",{campaignId:b,icText:"beta-input"});
+  await until(() => calls.length === 2);
+  assert.notEqual(calls[0].cwd,calls[1].cwd);
+  assert.doesNotMatch(calls[1].prompt,/alpha-input/);
+  await api("sessions/delete",{id:a},409);
+  const first = await api("channel",{channel:a});
+  assert.equal(first.server.liveStreamText,"partial-1");
+  assert.equal(first.campaigns.filter(c=>c.jobStatus==="running").length,2);
+  calls[1].finish("beta-reply");
+  const midway=await until(data=>data.campaigns.find(c=>c.id===b).jobStatus==="done");
+  assert.equal(midway.server.isRunning,true);
+  assert.doesNotMatch(midway.activeSession,/beta-reply/);
+  calls[0].finish("alpha-reply");
+  const finished=await until(data=>!data.server.isRunning);
+  assert.match(finished.activeSession,/alpha-reply/);
+  assert.doesNotMatch(finished.activeSession,/beta-reply/);
+  const second=await api("channel",{channel:b});
+  assert.match(second.activeSession,/beta-reply/);
+  assert.doesNotMatch(second.activeSession,/alpha-input|alpha-reply/);
+  for(const [id,name] of [[a,"alpha"],[b,"beta"]]){
+    const checkpoint=join(dir,"sessions/campaigns",id.slice(3),"checkpoints/turn-1/active_session.md");
+    assert.match(await readFile(checkpoint,"utf8"),new RegExp(name+"-reply"));
+  }
+  await api("turn",{campaignId:b,icText:"new turn"});
+  await until(()=>calls.length===3);
+  calls[2].reject(Error("failed on B"));
+  const problem=await until(data=>data.server.lastError);
+  const retry={jobId:problem.server.lastFailedJob.id};
+  assert.equal((await api("channel",{channel:a})).server.lastError,null);
+  await api("retry",retry,400);
+  await api("channel",{channel:b});
+  await api("retry",{},409);
+  await api("retry",retry);
+  await until(()=>calls.length===4);
+  calls[3].finish("recovered");
+  assert.match((await until(data=>!data.server.isRunning)).activeSession,/recovered/);
 });
